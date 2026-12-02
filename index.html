@@ -185,7 +185,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 15:33</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 17:14</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -732,22 +732,45 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // { nome, esatto, ambigua }: esatto false = riconosciuta con un errore di
   // battitura; ambigua = allenatori con lo stesso nome
   function trovaSquadra(testo, squadre) {
-    const pulito = testo.replace(/^\s*(nome\s+squadra|squadra|team)\s*[:=]?\s*/i, "");
+    const prefisso = /^\s*(nome\s+squadra|squadra|team)\s*[:=]?\s*/i;
+    const conPrefisso = prefisso.test(testo);
+    const pulito = testo.replace(prefisso, "");
     const chiave = normalizza(pulito);
     if (!chiave) return null;
-    for (const s of squadre) {
-      for (const n of [s.nome, (s.telegram || "").replace(/^@/, "")]) {
-        if (n && normalizza(n) === chiave) return { nome: s.nome, esatto: true };
+    // "Team Mattia" = squadra "MATTIA" o allenatore Mattia; "Team Star 90" = TEAM STAR90
+    const chiavi = [chiave];
+    if (/^TEAM /.test(chiave)) chiavi.push(chiave.slice(5));
+    const senzaSpazi = t => normalizza(t).replace(/ /g, "");
+    for (const k of chiavi) {
+      for (const s of squadre) {
+        for (const n of [s.nome, (s.telegram || "").replace(/^@/, "")]) {
+          if (n && senzaSpazi(n) === k.replace(/ /g, "")) return { nome: s.nome, esatto: true };
+        }
       }
     }
-    for (const s of squadre) {
-      if (s.nome && simili(normalizza(s.nome).replace(/ /g, ""), chiave.replace(/ /g, ""), 0.85)) {
-        return { nome: s.nome, esatto: false };
+    // errore di battitura ("The Dark Knight" = THE DARK NIGHT): vale se la
+    // squadra più vicina è una sola e ben staccata dalle altre
+    const vicine = squadre.filter(s => s.nome).map(s => [Math.max(...chiavi.map(k =>
+      rapporto(senzaSpazi(s.nome), k.replace(/ /g, "")))), s]).sort((a, b) => b[0] - a[0]);
+    if (vicine.length && vicine[0][0] >= 0.85 && (vicine.length === 1 || vicine[1][0] < vicine[0][0] - 0.1)) {
+      return { nome: vicine[0][1].nome, esatto: true };
+    }
+    for (const k of chiavi) {
+      const allenatori = squadre.filter(s => s.allenatore && normalizza(s.allenatore) === k);
+      if (allenatori.length === 1) return { nome: allenatori[0].nome, esatto: true };
+      if (allenatori.length > 1) return { nome: null, ambigua: allenatori.map(s => s.nome) };
+    }
+    // solo una parte del nome dell'allenatore ("Squadra: Team Mattia" = Mattia Rossi)
+    if (conPrefisso && !/\d/.test(pulito)) {
+      for (const k of chiavi) {
+        const cercate = parole(k);
+        if (!cercate.length) continue;
+        const allenatori = squadre.filter(s => s.allenatore &&
+          cercate.every(p => parole(s.allenatore).includes(p)));
+        if (allenatori.length === 1) return { nome: allenatori[0].nome, esatto: true };
+        if (allenatori.length > 1) return { nome: null, ambigua: allenatori.map(s => s.nome) };
       }
     }
-    const allenatori = squadre.filter(s => s.allenatore && normalizza(s.allenatore) === chiave);
-    if (allenatori.length === 1) return { nome: allenatori[0].nome, esatto: true };
-    if (allenatori.length > 1) return { nome: null, ambigua: allenatori.map(s => s.nome) };
     return null;
   }
 
@@ -765,7 +788,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (pari.length > 1) return { voce: null, ambigue: pari };
       const voce = punteggi[0][1];
       const nelNome = parole(voce.nome);
-      const esatta = parole(riga).filter(p => p.length >= 2).every(p => nelNome.includes(p));
+      const scritte = parole(riga).filter(p => p.length >= 2);
+      // parole in più ("HAYTER Ethan Edward mmmm") vanno bene se il nome c'è
+      // tutto, o se c'è il cognome e il numero della busta è giusto
+      const numero = /^\s*(\d{1,2})\b/.exec(riga);
+      const cognome = parole(voce.corridore ? voce.corridore.cognome : voce.nome.split(/\s+/)[0]);
+      const esatta = scritte.every(p => nelNome.includes(p)) ||
+        nelNome.every(p => scritte.includes(p)) ||
+        (numero && parseInt(numero[1], 10) === voce.numero && cognome.length && cognome.every(p => scritte.includes(p)));
       return { voce, esatta };
     }
     const m = /^\s*(\d{1,2})\b/.exec(riga);
@@ -844,6 +874,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         esito.offerte[voce.numero] = valore;
       }
     }
+    // la riga "Squadra: ..." non letta non conta se la squadra si è capita
+    // da altro (mittente, firma, crediti)
+    if (esito.squadra != null) esito.avvisi = esito.avvisi.filter(a => !a.startsWith("Squadra non riconosciuta: «"));
     if (esito.squadra == null) esito.avvisi.push("Squadra non riconosciuta: sceglila tu");
     if (esito.dichiarato != null && esito.dichiarato !== esito.totale) {
       esito.avvisi.push(`Totale dichiarato ${esito.dichiarato}, somma delle offerte ${esito.totale}`);
@@ -861,12 +894,36 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return sp.squadre.includes(squadra) && valore > sp.prezzo;
   }
 
-  function assegna(busta, offerte, spareggi) {
+  // squadre che offrono più crediti di quelli che possono spendere (tutti i
+  // loro messaggi insieme): la busta è annullata, nessuna loro offerta conta.
+  // { nome: testo del motivo }
+  function annullate(offerte, squadre) {
+    const fuori = {};
+    const perNome = Object.fromEntries((squadre || []).map(s => [s.nome, s]));
+    const tutte = {};
+    for (const o of offerte) if (o.squadra) Object.assign(tutte[o.squadra] = tutte[o.squadra] || {}, o.offerte);
+    for (const [nome, offerteSquadra] of Object.entries(tutte)) {
+      const s = perNome[nome];
+      if (!s) continue;
+      const totale = Object.values(offerteSquadra).reduce((t, v) => t + v, 0);
+      const posti = Math.max(s.postiLiberi - Object.keys(offerteSquadra).length, 0);
+      const massimo = s.crediti - posti * MINIMO_PER_POSTO;
+      if (totale > massimo) {
+        fuori[nome] = `offerte per ${totale} crediti, ne può spendere al massimo ${massimo} ` +
+          `(${s.crediti} meno 1 per ${posti === 1 ? "l'unico posto" : `ognuno dei ${posti} posti`} da riempire)`;
+      }
+    }
+    return fuori;
+  }
+
+  // squadre (facoltativo): le buste di chi sfora i crediti sono annullate
+  function assegna(busta, offerte, spareggi, squadre) {
     spareggi = spareggi || {};
+    const nulle = squadre ? annullate(offerte, squadre) : {};
     return busta.voci.map(voce => {
       const perSquadra = {};
       for (const o of offerte) {
-        if (!o.squadra || !(voce.numero in o.offerte)) continue;
+        if (!o.squadra || !(voce.numero in o.offerte) || o.squadra in nulle) continue;
         // nello spareggio contano solo le squadre che erano a pari
         if (voce.spareggio && !offertaSpareggioValida(voce.spareggio, o.squadra, o.offerte[voce.numero])) continue;
         perSquadra[o.squadra] = o.offerte[voce.numero];
@@ -877,7 +934,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (voce.spareggio && !valori.length) {
         // nessuna offerta valida: lo spareggio passa alla busta successiva
         // (resta possibile l'accordo tra le squadre, scelto dall'admin)
-        esito.pari = [...voce.spareggio.squadre];
+        // (fuori busta le squadre a pari non si sanno: nessuna)
+        esito.pari = [...(voce.spareggio.squadre || [])];
         esito.prezzo = voce.spareggio.prezzo;
         esito.nessunaOfferta = true;
         if (esito.pari.includes(spareggi[voce.numero])) esito.vincitore = spareggi[voce.numero];
@@ -903,15 +961,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     for (const [nome, volte] of Object.entries(viste)) {
       if (volte > 1) avvisi.push(`${nome}: ${volte} messaggi di offerte (vale l'ultimo? controlla)`);
     }
-    for (const o of offerte) {
-      const s = perNome[o.squadra || ""];
-      if (!s) continue;
-      const posti = Math.max(s.postiLiberi - Object.keys(o.offerte).length, 0);
-      const massimo = s.crediti - posti * MINIMO_PER_POSTO;
-      if (o.totale > massimo) {
-        avvisi.push(`${s.nome}: offerte per ${o.totale} crediti, ne può spendere al massimo ${massimo} ` +
-          `(${s.crediti} meno 1 per ${posti === 1 ? "l'unico posto" : `ognuno dei ${posti} posti`} da riempire)`);
-      }
+    for (const [nome, motivo] of Object.entries(annullate(offerte, squadre))) {
+      avvisi.push(`${nome}: busta annullata, nessuna sua offerta conta: ${motivo}`);
     }
     for (const s of squadre) {
       const vinti = esiti.filter(e => e.vincitore === s.nome);
@@ -982,15 +1033,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (messaggi.length > 1) aggiungi(`${nome}: offerte in più messaggi (${messaggi.join(", ")}): valgono tutte, l'ultima vince sullo stesso corridore`);
     }
     const perNome = Object.fromEntries(squadre.map(s => [s.nome, s]));
+    const nulle = annullate(offerte, squadre);
     for (const [nome, messaggi] of Object.entries(perSquadra)) {
       const s = perNome[nome];
+      if (!s) continue;
       const tutte = Object.assign({}, ...messaggi.map(m => offerte[m - 1].offerte));
-      const totale = Object.values(tutte).reduce((t, v) => t + v, 0);
-      const posti = Math.max(s.postiLiberi - Object.keys(tutte).length, 0);
-      const massimo = s.crediti - posti * MINIMO_PER_POSTO;
-      if (totale > massimo) {
-        aggiungi(`${nome}: offerte per ${totale} crediti, ne può spendere al massimo ${massimo} ` +
-          `(${s.crediti} meno 1 per ${posti === 1 ? "l'unico posto" : `ognuno dei ${posti} posti`} da riempire)`);
+      if (nome in nulle) {
+        aggiungi(`${nome}: ${nulle[nome]}. La sua busta verrà ANNULLATA (nessuna offerta conta); ` +
+          `se è un errore di lettura correggi le offerte sopra`, messaggi[0]);
       }
       if (Object.keys(tutte).length > s.postiLiberi) {
         aggiungi(`${nome}: offerte per ${Object.keys(tutte).length} corridori, ha ${s.postiLiberi} posti liberi`);
@@ -999,7 +1049,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return lista;
   }
 
-  function messaggioRisultati(busta, esiti, squadre) {
+  // offerte (facoltativo): per scrivere le buste annullate
+  function messaggioRisultati(busta, esiti, squadre, offerte) {
     const etichette = Object.fromEntries(squadre.map(s => [s.nome, s.etichetta]));
     const titolo = busta.titolo ? busta.titolo.replace(TITOLO, "BUSTA").trim() : "BUSTA";
     const chi = s => etichette[s] || s;
@@ -1015,6 +1066,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       righe.push("", "Spareggi");
       for (const e of vecchi) {
         righe.push(e.vincitore ? `${e.nome} ${e.prezzo} ${chi(e.vincitore)}`
+          : !e.pari.length ? `${e.nome}: nessuna offerta valida`
           : `${e.nome} ${e.prezzo}: ${e.pari.map(chi).join(", ")} (` +
             `${e.nessunaOfferta ? "nessuna offerta valida" : "ancora pari"}, alla prossima busta)`);
       }
@@ -1025,13 +1077,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       righe.push("", "Spareggi nella prossima busta (offrono solo le squadre a pari)");
       for (const e of nuovi) righe.push(`${e.nome} ${e.prezzo}: ${e.pari.map(chi).join(", ")}`);
     }
+    const nulle = Object.keys(offerte ? annullate(offerte, squadre) : {});
+    if (nulle.length) righe.push("", "Buste annullate (offerte oltre i crediti disponibili): " + nulle.map(chi).join(", "));
     return righe.join("\n");
   }
 
   return { normalizza, parole, rapporto, simili, somiglianza, calcola, testoCella,
     leggiListone, leggiLega, aggiungi, salvaTelegram, salvaSpareggi, aggiungiSpareggi, etichettaVoce, ruolo, nomeBreve, corridore,
     preparaBuste, calendarioBuste, messaggioBusta, leggiBusta, cerca, dividiMessaggi,
-    riconosciSquadra, trovaSquadra, leggiOfferta, aggiungiFuoriBusta, assegna, controlli, dubbi, messaggioRisultati, MINIMO_PER_POSTO };
+    riconosciSquadra, trovaSquadra, leggiOfferta, aggiungiFuoriBusta, annullate, assegna, controlli, dubbi, messaggioRisultati, MINIMO_PER_POSTO };
 });
 </script>
 <script>
@@ -1228,7 +1282,7 @@ function aggiornaRisultati() {
     return;
   }
 
-  let esiti = Asta.assegna(stato.busta, stato.lette, stato.spareggi);
+  let esiti = Asta.assegna(stato.busta, stato.lette, stato.spareggi, stato.lega.squadre);
   $("spareggi").innerHTML = esiti.filter(e => e.pari.length).map(e => `
     <div class="riga"><span>${e.spareggio ? "Spareggio " : ""}${esc(e.nome)}: ${e.nessunaOfferta ? "nessuna offerta, era pari a" : "parità a"} ${e.prezzo} tra ${esc(e.pari.join(", "))}</span>
       <select data-pari="${e.numero}" style="max-width:260px"><option value="">spareggio nella prossima busta</option>` +
@@ -1246,10 +1300,10 @@ function aggiornaRisultati() {
       <td class="num">${e.prezzo || ""}</td></tr>`).join("") + `</table>`;
   // quelli sulle offerte sono già tra i dubbi controllati
   const avvisi = Asta.controlli(stato.lette, esiti, stato.lega.squadre)
-    .filter(a => !/offerte per \d+ crediti|messaggi di offerte/.test(a));
+    .filter(a => !/messaggi di offerte/.test(a));
   $("avvisi").innerHTML = avvisi.length ? avvisi.map(a => `<div class="avviso">${esc(a)}</div>`).join("")
     : `<div class="ok">Nessun problema con crediti e posti.</div>`;
-  $("messaggio-risultati").textContent = Asta.messaggioRisultati(stato.busta, esiti, stato.lega.squadre);
+  $("messaggio-risultati").textContent = Asta.messaggioRisultati(stato.busta, esiti, stato.lega.squadre, stato.lette);
   const vinti = esiti.filter(e => e.vincitore).length;
   const contesi = esiti.filter(e => e.pari.length && !e.vincitore).length;
   $("nota-excel").textContent = `${vinti} corridori da aggiungere alle rose.` +
