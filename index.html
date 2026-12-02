@@ -185,7 +185,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 15:19</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 15:33</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -671,6 +671,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if (ordinati.length && ordinati[0][0] > 0 && (ordinati.length === 1 || ordinati[1][0] < ordinati[0][0])) {
       return listone[ordinati[0][1]];
     }
+    // stesso cognome e nome abbreviato nel listone ("WRIGHT Alfred Blockwell" = WRIGHT Fred,
+    // "POELS Wouter" = POELS Wout): vale solo se il corridore possibile è uno
+    const scritte = parole(nome);
+    const simili = listone.filter(c => {
+      const cognome = parole(c.cognome), nomi = parole(c.nome);
+      if (!cognome.length || !nomi.length || !cognome.every(p => scritte.includes(p))) return false;
+      const resto = scritte.filter(p => !cognome.includes(p));
+      return nomi.every(n => resto.some(p => Math.min(p.length, n.length) >= 3 && (p.includes(n) || n.includes(p))));
+    });
+    if (simili.length === 1) return simili[0];
     return null;
   }
 
