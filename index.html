@@ -185,7 +185,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 15:02</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 15:11</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -356,34 +356,44 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (valori.some(v => v && v.includes("COGNOME"))) { testa = valori; rigaTesta = r; }
     }
     if (!testa) throw new Error("Nel listone non trovo la riga con COGNOME");
-    function indice(inizio) {
-      let i = testa.findIndex(c => c && c.startsWith(inizio));
-      if (i < 0) i = testa.findIndex(c => c && c.includes(inizio));
-      if (i < 0) throw new Error("Nel listone manca la colonna " + inizio);
-      return i;
+    // la prima colonna che inizia (o, in mancanza, contiene) uno dei nomi; -1 se non c'è
+    function indice(...nomi) {
+      for (const n of nomi) { const i = testa.findIndex(c => c && c.startsWith(n)); if (i >= 0) return i; }
+      for (const n of nomi) { const i = testa.findIndex(c => c && c.includes(n)); if (i >= 0) return i; }
+      return -1;
     }
-    const iC = indice("COGNOME"), iN = indice("NOME"), iS = indice("SQUADRA"),
-      iU = indice("U25"), iI = indice("ITA"), iV = indice("VALORE");
+    // obbligatori solo cognome e valore; nome, squadra, U25 e ITA se ci sono
+    const iC = indice("COGNOME"), iN = indice("NOME"), iS = indice("SQUADRA", "TEAM"),
+      iU = indice("U25", "UNDER"), iI = indice("ITA"), iV = indice("VALORE", "QUOTA", "PREZZO", "CREDITI");
+    if (iV < 0) throw new Error("Nel listone manca la colonna VALORE");
+    const cella = (riga, i) => i < 0 ? "" : testoCella(riga.getCell(i).value).trim();
     const lista = [];
     for (let r = rigaTesta + 1; r <= ws.rowCount; r++) {
       const riga = ws.getRow(r);
-      const cognome = testoCella(riga.getCell(iC).value).trim();
+      const cognome = cella(riga, iC);
       const valore = riga.getCell(iV).value;
       if (!cognome || valore == null || valore === "") continue;
-      lista.push(corridore(cognome, testoCella(riga.getCell(iN).value).trim(),
-        testoCella(riga.getCell(iS).value).trim(),
-        testoCella(riga.getCell(iU).value).trim() !== "",
-        testoCella(riga.getCell(iI).value).trim() !== "",
-        Math.round(calcola(valore))));
+      lista.push(corridore(cognome, iN === iC ? "" : cella(riga, iN), cella(riga, iS),
+        cella(riga, iU) !== "", cella(riga, iI) !== "", Math.round(calcola(valore))));
     }
     // dal più caro; a parità di valore l'ordine del file (sort stabile)
     return lista.sort((a, b) => b.valore - a.valore);
   }
 
-  // listone da un Excel: il foglio "QUOTE..." (Excel della lega) o il primo
+  // listone da un Excel: prima i fogli "QUOTE..." o "LISTONE...", poi tutti
+  // gli altri; vale il primo con una riga COGNOME e dei corridori
   function leggiListone(libro) {
-    const quote = libro.worksheets.find(w => w.name.trim().toUpperCase().startsWith("QUOTE"));
-    return listoneDaFoglio(quote || libro.worksheets[0]);
+    const nome = w => w.name.trim().toUpperCase();
+    const fogli = [...libro.worksheets].sort((a, b) =>
+      (/^(QUOTE|LISTONE)/.test(nome(b)) ? 1 : 0) - (/^(QUOTE|LISTONE)/.test(nome(a)) ? 1 : 0));
+    let errore = null;
+    for (const ws of fogli) {
+      try {
+        const lista = listoneDaFoglio(ws);
+        if (lista.length) return lista;
+      } catch (e) { if (/^(QUOTE|LISTONE)/.test(nome(ws)) && !errore) errore = e; }
+    }
+    throw errore || new Error('Nell\'Excel non trovo il listone (un foglio con le colonne COGNOME e VALORE, di solito "QUOTE CICLISTI")');
   }
 
   function leggiLega(libro) {
@@ -414,7 +424,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         m && m[2].trim() ? (aritmetica(m[2]) || 0) : 0, telegram[nome] || ""));
     }
     let listone = [];
-    try { listone = leggiListone(libro); } catch (e) { listone = []; }
+    let erroreListone = null;
+    try { listone = leggiListone(libro); } catch (e) { listone = []; erroreListone = e.message; }
     // spareggi lasciati in sospeso dalla busta precedente
     const spareggi = [];
     const sp = libro.getWorksheet(FOGLIO_SPAREGGI);
@@ -427,7 +438,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           busta: testoCella(sp.getCell(r, 4).value).trim(), corridore: cerca(nome, listone) });
       }
     }
-    return { libro, squadre, listone, spareggi,
+    return { libro, squadre, listone, erroreListone, spareggi,
       squadra(nome) { return this.squadre.find(s => s.nome === nome); } };
   }
 
@@ -921,8 +932,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   function dubbi(busta, offerte, squadre) {
     const lista = [];
     const aggiungi = (testo, messaggio) => lista.push({ chiave: testo, testo, messaggio: messaggio || null });
+    // senza listone un solo avviso, non uno per corridore
+    const senzaListone = !(busta.listone && busta.listone.length);
+    if (senzaListone) aggiungi("Nell'Excel non c'è il listone: i corridori verranno scritti senza U25/IT e le offerte fuori busta non si leggono");
     for (const v of busta.voci) {
-      if (!v.corridore) aggiungi(`Busta: «${etichettaVoce(v)}» non trovato nel listone (verrà scritto senza U25/IT)`);
+      if (!v.corridore && !senzaListone) aggiungi(`Busta: «${etichettaVoce(v)}» non trovato nel listone (verrà scritto senza U25/IT)`);
       if (!v.spareggio) continue;
       if (!v.spareggio.squadre) {
         const chi = offerte.filter(o => o.squadra && v.numero in o.offerte)
@@ -1055,7 +1069,9 @@ $("file-lega").addEventListener("change", async e => {
 
 function mostraSquadre() {
   const l = stato.lega;
-  $("squadre").innerHTML = `<p class="ok">${l.squadre.length} squadre, listone di ${l.listone.length} corridori.</p>
+  $("squadre").innerHTML = (l.listone.length ? `<p class="ok">${l.squadre.length} squadre, listone di ${l.listone.length} corridori.</p>`
+    : `<p class="ok">${l.squadre.length} squadre.</p><div class="avviso"><strong>Listone non trovato.</strong> ${esc(l.erroreListone || "")}. ` +
+      `Si può andare avanti lo stesso, ma i corridori verranno scritti senza U25/IT.</div>`) + `
     <div class="tabella"><table><tr><th>Squadra</th><th class="num">Crediti</th>
     <th class="num">Posti</th><th>Nome nei risultati</th></tr>` +
     l.squadre.map((s, i) => `<tr><td>${esc(s.nome)}<small>${esc(s.allenatore)}</small></td>
@@ -1085,7 +1101,7 @@ function leggi() {
   stato.busta = Asta.aggiungiFuoriBusta(stato.busta, stato.lette);
   stato.spareggi = {};
   stato.visti = new Set();
-  const mancanti = stato.busta.voci.filter(v => !v.corridore).map(v => v.nome);
+  const mancanti = stato.lega.listone.length ? stato.busta.voci.filter(v => !v.corridore).map(v => v.nome) : [];
   if (mancanti.length) {
     $("errore-busta").innerHTML = `<div class="avviso">Non trovati nel listone (scritti senza U25/IT): ${esc(mancanti.join(", "))}</div>`;
   }
