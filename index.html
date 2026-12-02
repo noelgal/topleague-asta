@@ -661,7 +661,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (TITOLO.test(riga) && !titolo) { titolo = riga.trim(); continue; }
       const m = RIGA_BUSTA.exec(riga);
       if (m) {
-        const nome = m[2].replace(/\s+\d+$/, "").trim();
+        // via l'eventuale offerta o il segno del modulo: "COGNOME Nome =", "COGNOME Nome = 13", "COGNOME Nome 13"
+        const nome = m[2].replace(/\s*[=:–-]?\s*\d*\s*$/, "").trim();
         voci.push({ numero: parseInt(m[1], 10), nome, corridore: cerca(nome, listone || []) });
       }
     }
@@ -699,7 +700,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // { nome, esatto, ambigua }: esatto false = riconosciuta con un errore di
   // battitura; ambigua = allenatori con lo stesso nome
   function trovaSquadra(testo, squadre) {
-    const pulito = testo.replace(/^\s*(nome\s+squadra|squadra|team)\s*:?\s*/i, "");
+    const pulito = testo.replace(/^\s*(nome\s+squadra|squadra|team)\s*[:=]?\s*/i, "");
     const chiave = normalizza(pulito);
     if (!chiave) return null;
     for (const s of squadre) {
@@ -750,13 +751,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     for (const riga of testo.split(/\r?\n/)) {
       if (!riga.trim() || TITOLO.test(riga) || INOLTRATO.test(riga)) continue;
       const numeri = riga.match(/\d+/g) || [];
-      if (/credit/i.test(riga)) {
-        const sq = riconosciSquadra(riga.split(":").slice(1).join(":") || riga, squadre);
+      if (/credit|^\W*totale\b/i.test(riga)) {
+        const sq = riconosciSquadra(riga.split(/[:=]/).slice(1).join(" ") || riga, squadre);
         if (sq && !esito.squadra) esito.squadra = sq;
         // "Credito utilizzato", "Crediti in busta", "Crediti 154"; non i
         // crediti residui o utilizzabili
         if (numeri.length && !/utilizzabil|residu|rest/i.test(riga) &&
-            /in busta|utilizzat|usat|spes|asta|^\W*crediti?\s*:?\s*\d/i.test(riga)) {
+            /in busta|utilizzat|usat|spes|asta|^\W*totale\b|^\W*crediti?\s*[:=]?\s*\d/i.test(riga)) {
           esito.dichiarato = parseInt(numeri[numeri.length - 1], 10);
         }
         continue;
