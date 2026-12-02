@@ -185,7 +185,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 15:11</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 15:19</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -384,15 +384,24 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // gli altri; vale il primo con una riga COGNOME e dei corridori
   function leggiListone(libro) {
     const nome = w => w.name.trim().toUpperCase();
-    const fogli = [...libro.worksheets].sort((a, b) =>
-      (/^(QUOTE|LISTONE)/.test(nome(b)) ? 1 : 0) - (/^(QUOTE|LISTONE)/.test(nome(a)) ? 1 : 0));
+    const quote = w => /^(QUOTE|LISTONE)/.test(nome(w));
+    const anno = w => Math.max(0, ...(nome(w).match(/\b20\d\d\b/g) || []).map(Number));
+    // prima i fogli QUOTE/LISTONE, dall'anno più recente
+    const fogli = [...libro.worksheets].sort((a, b) => (quote(b) - quote(a)) || (anno(b) - anno(a)));
     let errore = null;
+    const vuoti = [];
     for (const ws of fogli) {
       try {
         const lista = listoneDaFoglio(ws);
-        if (lista.length) return lista;
-      } catch (e) { if (/^(QUOTE|LISTONE)/.test(nome(ws)) && !errore) errore = e; }
+        if (lista.length) {
+          lista.foglio = ws.name.trim();
+          lista.vuoti = vuoti;  // fogli del listone più recenti ma senza corridori
+          return lista;
+        }
+        if (quote(ws)) vuoti.push(ws.name.trim());
+      } catch (e) { if (quote(ws) && !errore) errore = e; }
     }
+    if (vuoti.length && !errore) errore = new Error(`Il foglio ${vuoti.join(", ")} non ha ancora corridori`);
     throw errore || new Error('Nell\'Excel non trovo il listone (un foglio con le colonne COGNOME e VALORE, di solito "QUOTE CICLISTI")');
   }
 
@@ -1069,7 +1078,10 @@ $("file-lega").addEventListener("change", async e => {
 
 function mostraSquadre() {
   const l = stato.lega;
-  $("squadre").innerHTML = (l.listone.length ? `<p class="ok">${l.squadre.length} squadre, listone di ${l.listone.length} corridori.</p>`
+  $("squadre").innerHTML = (l.listone.length ? `<p class="ok">${l.squadre.length} squadre, listone di ${l.listone.length} corridori` +
+      (l.listone.foglio ? ` (foglio ${esc(l.listone.foglio)})` : "") + `.</p>` +
+      (l.listone.vuoti && l.listone.vuoti.length ? `<div class="avviso">Il foglio ${esc(l.listone.vuoti.join(", "))} non ha ancora corridori: ` +
+        `uso ${esc(l.listone.foglio)}. Se è l'anno sbagliato, riempi prima il listone nuovo.</div>` : "")
     : `<p class="ok">${l.squadre.length} squadre.</p><div class="avviso"><strong>Listone non trovato.</strong> ${esc(l.erroreListone || "")}. ` +
       `Si può andare avanti lo stesso, ma i corridori verranno scritti senza U25/IT.</div>`) + `
     <div class="tabella"><table><tr><th>Squadra</th><th class="num">Crediti</th>
