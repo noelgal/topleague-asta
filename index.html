@@ -185,6 +185,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 15:02</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -662,7 +663,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const m = RIGA_BUSTA.exec(riga);
       if (m) {
         // via l'eventuale offerta o il segno del modulo: "COGNOME Nome =", "COGNOME Nome = 13", "COGNOME Nome 13"
-        const nome = m[2].replace(/\s*[=:–-]?\s*\d*\s*$/, "").trim();
+        // (tutto quello che non è una lettera in fondo: segni, numeri, spazi o caratteri invisibili)
+        const nome = m[2].replace(/[^\p{L}]+$/u, "").trim();
         voci.push({ numero: parseInt(m[1], 10), nome, corridore: cerca(nome, listone || []) });
       }
     }
@@ -748,7 +750,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const esito = { squadra: mittente ? riconosciSquadra(mittente, squadre) : null,
       offerte: {}, fuori: [], dichiarato: null, avvisi: [], testo,
       get totale() { return Object.values(this.offerte).reduce((s, v) => s + v, 0); } };
-    for (const riga of testo.split(/\r?\n/)) {
+    // "Wout56" = "Wout 56": l'offerta attaccata al nome si stacca
+    for (const riga of testo.split(/\r?\n/).map(r => r.replace(/(\p{L})(\d)/gu, "$1 $2"))) {
       if (!riga.trim() || TITOLO.test(riga) || INOLTRATO.test(riga)) continue;
       const numeri = riga.match(/\d+/g) || [];
       if (/credit|^\W*totale\b/i.test(riga)) {
