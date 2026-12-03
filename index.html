@@ -178,14 +178,14 @@ small, .tenue { color: var(--tenue); }
         <li>Incolla la busta pubblicata e, nel secondo riquadro, tutti i messaggi con le offerte uno dopo l'altro (anche copiati insieme da Telegram).</li>
         <li>Premi "Leggi le offerte" e controlla: squadra riconosciuta, offerte, avvisi. Correggi dove serve.</li>
         <li><strong>Dubbi da controllare</strong>: nomi scritti diversi dalla busta, righe ambigue o non capite, squadre non riconosciute o in più messaggi, totale scritto diverso dalla somma, offerte oltre i crediti (1 credito da tenere per ogni posto libero). Finché ce n'è uno aperto il calcolo è bloccato: correggi (il dubbio sparisce) o segnalo come visto se va bene così.</li>
-        <li>Vince l'offerta più alta. In caso di parità il corridore va allo <strong>spareggio nella busta successiva</strong>: l'Excel scaricato lo ricorda (foglio SPAREGGI) e, alla busta dopo, il tool lo aggiunge da solo e conta solo le offerte delle squadre a pari che <strong>superano la parità</strong> (le altre sono ignorate). Se nessuna squadra fa un'offerta valida, lo spareggio passa alla busta successiva. Se le squadre si accordano senza spareggio, scegli tu chi lo prende.</li>
+        <li>Vince l'offerta più alta. In caso di parità il corridore va allo <strong>spareggio nella busta successiva</strong>: l'Excel scaricato lo ricorda (foglio SPAREGGI) e, alla busta dopo, il tool lo aggiunge da solo e conta solo le offerte delle squadre a pari che offrono <strong>almeno la parità</strong> (le altre sono ignorate): vince la più alta, se sono ancora pari si rimanda. Se nessuna squadra fa un'offerta valida, lo spareggio passa alla busta successiva. Se le squadre a pari si accordano (subito o invece dello spareggio), nei risultati scegli «accordo: lo prende …».</li>
         <li>Leggi gli avvisi (crediti, 1 credito per ogni posto libero, rosa piena), copia il messaggio per il gruppo e scarica l'Excel aggiornato.</li>
       </ol>
       <h2>Prepara le buste</h2>
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 02/12/2026, 17:14</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 03/12/2026, 09:39</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -887,11 +887,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // --- risultati -------------------------------------------------------------
 
   // regole dello spareggio (confermate dagli admin): offrono solo le squadre
-  // a pari e l'offerta deve superare la parità; le altre si ignorano.
+  // a pari e l'offerta deve essere almeno la parità (confermato il 03/12); le altre si ignorano.
   // Gli spareggi letti fuori busta (squadre non note) si controllano a mano.
   function offertaSpareggioValida(sp, squadra, valore) {
     if (!sp.squadre) return true;
-    return sp.squadre.includes(squadra) && valore > sp.prezzo;
+    return sp.squadre.includes(squadra) && valore >= sp.prezzo;
   }
 
   // squadre che offrono più crediti di quelli che possono spendere (tutti i
@@ -938,7 +938,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         esito.pari = [...(voce.spareggio.squadre || [])];
         esito.prezzo = voce.spareggio.prezzo;
         esito.nessunaOfferta = true;
-        if (esito.pari.includes(spareggi[voce.numero])) esito.vincitore = spareggi[voce.numero];
+        if (esito.pari.includes(spareggi[voce.numero])) { esito.vincitore = spareggi[voce.numero]; esito.accordo = true; }
       } else if (valori.length) {
         const massimo = Math.max(...valori);
         const primi = Object.keys(perSquadra).filter(s => perSquadra[s] === massimo).sort();
@@ -946,7 +946,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (primi.length === 1) esito.vincitore = primi[0];
         else {
           esito.pari = primi;
-          if (primi.includes(spareggi[voce.numero])) esito.vincitore = spareggi[voce.numero];
+          if (primi.includes(spareggi[voce.numero])) { esito.vincitore = spareggi[voce.numero]; esito.accordo = true; }
         }
       }
       return esito;
@@ -981,8 +981,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           const valore = o.offerte[e.numero];
           if (!sp.squadre.includes(o.squadra)) {
             avvisi.push(`Spareggio ${e.nome}: ignorata l'offerta di ${o.squadra} (${valore}), non era a pari`);
-          } else if (valore <= sp.prezzo) {
-            avvisi.push(`Spareggio ${e.nome}: ignorata l'offerta di ${o.squadra} (${valore}), deve superare la parità (${sp.prezzo})`);
+          } else if (valore < sp.prezzo) {
+            avvisi.push(`Spareggio ${e.nome}: ignorata l'offerta di ${o.squadra} (${valore}), deve essere almeno la parità (${sp.prezzo})`);
           }
         }
         if (e.nessunaOfferta && !e.vincitore) {
@@ -1056,7 +1056,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const chi = s => etichette[s] || s;
     const righe = ["RISULTATI : " + titolo, ""];
     for (const e of esiti.filter(x => !x.spareggio)) {
-      if (e.vincitore) righe.push(`${e.numero} ${e.nome} ${e.prezzo} ${chi(e.vincitore)}`);
+      if (e.vincitore) righe.push(`${e.numero} ${e.nome} ${e.prezzo} ${chi(e.vincitore)}${e.accordo ? " (accordo)" : ""}`);
       else if (e.pari.length) righe.push(`${e.numero} ${e.nome} ${e.prezzo} spareggio`);
       else righe.push(`${e.numero} ${e.nome}`);
     }
@@ -1065,7 +1065,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if (vecchi.length) {
       righe.push("", "Spareggi");
       for (const e of vecchi) {
-        righe.push(e.vincitore ? `${e.nome} ${e.prezzo} ${chi(e.vincitore)}`
+        righe.push(e.vincitore ? `${e.nome} ${e.prezzo} ${chi(e.vincitore)}${e.accordo ? " (accordo)" : ""}`
           : !e.pari.length ? `${e.nome}: nessuna offerta valida`
           : `${e.nome} ${e.prezzo}: ${e.pari.map(chi).join(", ")} (` +
             `${e.nessunaOfferta ? "nessuna offerta valida" : "ancora pari"}, alla prossima busta)`);
@@ -1154,7 +1154,7 @@ function mostraSquadre() {
       <td class="num">${s.crediti}</td><td class="num">${s.postiLiberi}</td>
       <td><input data-telegram="${i}" value="${esc(s.telegram)}" placeholder="${esc(s.allenatore || s.nome)}"></td></tr>`).join("") +
     `</table></div><small>Nome nei risultati: vuoto = l'allenatore. Si salva nell'Excel.</small>` +
-    (l.spareggi.length ? `<div class="avviso"><strong>Spareggi dalla busta precedente</strong> (entrano in questa busta, offrono solo le squadre a pari e devono superare la parità):<br>` +
+    (l.spareggi.length ? `<div class="avviso"><strong>Spareggi dalla busta precedente</strong> (entrano in questa busta, offrono solo le squadre a pari e offrono almeno la parità):<br>` +
       l.spareggi.map(x => `${esc(x.nome)} ${x.prezzo}: ${esc(x.squadre.join(", "))}`).join("<br>") + `</div>` : "");
   document.querySelectorAll("[data-telegram]").forEach(inp => inp.addEventListener("input", () => {
     stato.lega.squadre[+inp.dataset.telegram].telegram = inp.value.trim();
@@ -1283,11 +1283,15 @@ function aggiornaRisultati() {
   }
 
   let esiti = Asta.assegna(stato.busta, stato.lette, stato.spareggi, stato.lega.squadre);
-  $("spareggi").innerHTML = esiti.filter(e => e.pari.length).map(e => `
-    <div class="riga"><span>${e.spareggio ? "Spareggio " : ""}${esc(e.nome)}: ${e.nessunaOfferta ? "nessuna offerta, era pari a" : "parità a"} ${e.prezzo} tra ${esc(e.pari.join(", "))}</span>
+  // parità: l'admin sceglie se c'è un accordo tra le squadre o si va allo spareggio
+  const pareggi = esiti.filter(e => e.pari.length);
+  $("spareggi").innerHTML = pareggi.length ? `<div class="avviso"><strong>Parità: accordo o spareggio?</strong>
+    Se le squadre a pari si sono accordate, scegli chi prende il corridore (al prezzo della parità); altrimenti va allo spareggio nella busta dopo.` +
+    pareggi.map(e => `
+    <div class="riga"><span>${e.spareggio ? "Spareggio " : ""}${esc(e.nome)}: ${e.nessunaOfferta ? "nessuna offerta valida, era pari a" : "parità a"} ${e.prezzo} tra ${esc(e.pari.join(", "))}</span>
       <select data-pari="${e.numero}" style="max-width:260px"><option value="">spareggio nella prossima busta</option>` +
-      e.pari.map(s => `<option ${stato.spareggi[e.numero] === s ? "selected" : ""}>${esc(s)}</option>`).join("") +
-      `</select></div>`).join("");
+      e.pari.map(s => `<option value="${esc(s)}" ${stato.spareggi[e.numero] === s ? "selected" : ""}>accordo: lo prende ${esc(s)}</option>`).join("") +
+      `</select></div>`).join("") + `</div>` : "";
   $("spareggi").querySelectorAll("[data-pari]").forEach(sel => sel.addEventListener("input", () => {
     if (sel.value) stato.spareggi[+sel.dataset.pari] = sel.value; else delete stato.spareggi[+sel.dataset.pari];
     aggiornaRisultati();
@@ -1296,7 +1300,7 @@ function aggiornaRisultati() {
   $("tabella-risultati").innerHTML = `<table><tr><th>Corridore e offerte</th><th>Vince</th><th class="num">Prezzo</th></tr>` +
     esiti.map(e => `<tr><td>${esc(Asta.etichettaVoce(stato.busta.voci.find(v => v.numero === e.numero)))}<small>${esc(Object.entries(e.offerte)
         .sort((a, b) => b[1] - a[1]).map(([s, v]) => s + " " + v).join(", "))}</small></td>
-      <td>${esc(e.vincitore || (e.pari.length ? "spareggio" : ""))}</td>
+      <td>${esc(e.vincitore ? e.vincitore + (e.accordo ? " (accordo)" : "") : (e.pari.length ? "spareggio" : ""))}</td>
       <td class="num">${e.prezzo || ""}</td></tr>`).join("") + `</table>`;
   // quelli sulle offerte sono già tra i dubbi controllati
   const avvisi = Asta.controlli(stato.lette, esiti, stato.lega.squadre)
