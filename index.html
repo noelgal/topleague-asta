@@ -178,14 +178,14 @@ small, .tenue { color: var(--tenue); }
         <li>Incolla la busta pubblicata e, nel secondo riquadro, tutti i messaggi con le offerte uno dopo l'altro (anche copiati insieme da Telegram).</li>
         <li>Premi "Leggi le offerte" e controlla: squadra riconosciuta, offerte, avvisi. Correggi dove serve.</li>
         <li><strong>Dubbi da controllare</strong>: nomi scritti diversi dalla busta, righe ambigue o non capite, squadre non riconosciute o in più messaggi, totale scritto diverso dalla somma, offerte oltre i crediti (1 credito da tenere per ogni posto libero). Finché ce n'è uno aperto il calcolo è bloccato: correggi (il dubbio sparisce) o segnalo come visto se va bene così.</li>
-        <li>Vince l'offerta più alta. In caso di parità il corridore va allo <strong>spareggio nella busta successiva</strong>: l'Excel scaricato lo ricorda (foglio SPAREGGI) e, alla busta dopo, il tool lo aggiunge da solo e conta solo le offerte delle squadre a pari che offrono <strong>almeno la parità</strong> (le altre sono ignorate): vince la più alta, se sono ancora pari si rimanda. Se nessuna squadra fa un'offerta valida, lo spareggio passa alla busta successiva. Se le squadre a pari si accordano (subito o invece dello spareggio), nei risultati scegli «accordo: lo prende …».</li>
+        <li>Vince l'offerta più alta. In caso di parità il corridore va allo <strong>spareggio nella busta successiva</strong>: l'Excel scaricato lo ricorda (foglio SPAREGGI) e, alla busta dopo, il tool lo aggiunge da solo e conta solo le offerte delle squadre a pari che offrono <strong>la parità o di più</strong> (le altre sono ignorate): vince la più alta, se sono ancora pari si rimanda. Se nessuna squadra a pari fa un'offerta valida, il corridore torna sul mercato (non resta nello spareggio). Se le squadre a pari si accordano (subito o invece dello spareggio), nei risultati scegli «accordo: lo prende …».</li>
         <li>Leggi gli avvisi (crediti, 1 credito per ogni posto libero, rosa piena), copia il messaggio per il gruppo e scarica l'Excel aggiornato.</li>
       </ol>
       <h2>Prepara le buste</h2>
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 03/12/2026, 09:39</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 03/12/2026, 12:12</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -456,7 +456,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   function salvaSpareggi(lega, busta, esiti) {
     const vecchio = lega.libro.getWorksheet(FOGLIO_SPAREGGI);
     if (vecchio) lega.libro.removeWorksheet(vecchio.id);
-    const aperti = esiti.filter(e => e.pari.length && !e.vincitore);
+    // spareggio senza offerte valide: il corridore torna sul mercato (03/12), non si salva
+    const aperti = esiti.filter(e => e.pari.length && !e.vincitore && !e.nessunaOfferta);
     if (!aperti.length) return;
     const ws = lega.libro.addWorksheet(FOGLIO_SPAREGGI);
     ws.addRow(["Corridore", "Offerta pari", "Squadre a pari", "Dalla busta"]);
@@ -932,7 +933,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         offerte: perSquadra, spareggio: voce.spareggio || null };
       const valori = Object.values(perSquadra);
       if (voce.spareggio && !valori.length) {
-        // nessuna offerta valida: lo spareggio passa alla busta successiva
+        // nessuna offerta valida: il corridore torna sul mercato (non va nel foglio SPAREGGI)
         // (resta possibile l'accordo tra le squadre, scelto dall'admin)
         // (fuori busta le squadre a pari non si sanno: nessuna)
         esito.pari = [...(voce.spareggio.squadre || [])];
@@ -986,7 +987,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           }
         }
         if (e.nessunaOfferta && !e.vincitore) {
-          avvisi.push(`Spareggio ${e.nome}: nessuna offerta valida, passa alla busta successiva`);
+          avvisi.push(`Spareggio ${e.nome}: nessuna offerta valida, torna sul mercato`);
         }
       }
       if (e.pari.length && !e.vincitore && !e.nessunaOfferta) {
@@ -1068,7 +1069,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         righe.push(e.vincitore ? `${e.nome} ${e.prezzo} ${chi(e.vincitore)}${e.accordo ? " (accordo)" : ""}`
           : !e.pari.length ? `${e.nome}: nessuna offerta valida`
           : `${e.nome} ${e.prezzo}: ${e.pari.map(chi).join(", ")} (` +
-            `${e.nessunaOfferta ? "nessuna offerta valida" : "ancora pari"}, alla prossima busta)`);
+            `${e.nessunaOfferta ? "nessuna offerta valida, torna sul mercato" : "ancora pari, alla prossima busta"})`);
       }
     }
     // parità di questa busta: spareggio nella prossima
@@ -1286,9 +1287,9 @@ function aggiornaRisultati() {
   // parità: l'admin sceglie se c'è un accordo tra le squadre o si va allo spareggio
   const pareggi = esiti.filter(e => e.pari.length);
   $("spareggi").innerHTML = pareggi.length ? `<div class="avviso"><strong>Parità: accordo o spareggio?</strong>
-    Se le squadre a pari si sono accordate, scegli chi prende il corridore (al prezzo della parità); altrimenti va allo spareggio nella busta dopo.` +
+    Se le squadre a pari si sono accordate, scegli chi prende il corridore (al prezzo della parità); altrimenti va allo spareggio nella busta dopo. Se nello spareggio nessuno offre, il corridore torna sul mercato.` +
     pareggi.map(e => `
-    <div class="riga"><span>${e.spareggio ? "Spareggio " : ""}${esc(e.nome)}: ${e.nessunaOfferta ? "nessuna offerta valida, era pari a" : "parità a"} ${e.prezzo} tra ${esc(e.pari.join(", "))}</span>
+    <div class="riga"><span>${e.spareggio ? "Spareggio " : ""}${esc(e.nome)}: ${e.nessunaOfferta ? "nessuna offerta valida (torna sul mercato), era pari a" : "parità a"} ${e.prezzo} tra ${esc(e.pari.join(", "))}</span>
       <select data-pari="${e.numero}" style="max-width:260px"><option value="">spareggio nella prossima busta</option>` +
       e.pari.map(s => `<option value="${esc(s)}" ${stato.spareggi[e.numero] === s ? "selected" : ""}>accordo: lo prende ${esc(s)}</option>`).join("") +
       `</select></div>`).join("") + `</div>` : "";
@@ -1309,7 +1310,7 @@ function aggiornaRisultati() {
     : `<div class="ok">Nessun problema con crediti e posti.</div>`;
   $("messaggio-risultati").textContent = Asta.messaggioRisultati(stato.busta, esiti, stato.lega.squadre, stato.lette);
   const vinti = esiti.filter(e => e.vincitore).length;
-  const contesi = esiti.filter(e => e.pari.length && !e.vincitore).length;
+  const contesi = esiti.filter(e => e.pari.length && !e.vincitore && !e.nessunaOfferta).length;
   $("nota-excel").textContent = `${vinti} corridori da aggiungere alle rose.` +
     (contesi ? ` ${contesi} spareggi salvati nell'Excel (foglio SPAREGGI) per la prossima busta.` : "");
   stato.esiti = esiti;
