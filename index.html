@@ -185,7 +185,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 03/12/2026, 12:20</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 03/12/2026, 12:24</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -1088,7 +1088,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const vinti = esiti.filter(e => e.vincitore === s.nome);
         const crediti = s.crediti - vinti.reduce((t, e) => t + e.prezzo, 0);
         const slot = Math.max((s.postiLiberi || 0) - vinti.length, 0);
-        righe.push(`${s.nome}: ${crediti} crediti, ${slot} slot`);
+        // massimo su un solo corridore: 1 credito da tenere per ogni altro slot
+        righe.push(`${s.nome}: ${crediti} crediti, ${slot} slot` +
+          (slot ? ` (max ${crediti - (slot - 1) * MINIMO_PER_POSTO} su un corridore)` : " (rosa completa)"));
       }
     }
     return righe.join("\n");
