@@ -185,7 +185,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 03/12/2026, 12:12</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 03/12/2026, 12:20</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -1080,6 +1080,17 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     const nulle = Object.keys(offerte ? annullate(offerte, squadre) : {});
     if (nulle.length) righe.push("", "Buste annullate (offerte oltre i crediti disponibili): " + nulle.map(chi).join(", "));
+    // riepilogo dopo la busta: crediti e slot che restano a ogni squadra
+    const conDati = squadre.filter(s => s.nome && typeof s.crediti === "number");
+    if (conDati.length) {
+      righe.push("", "Crediti e slot rimasti");
+      for (const s of conDati) {
+        const vinti = esiti.filter(e => e.vincitore === s.nome);
+        const crediti = s.crediti - vinti.reduce((t, e) => t + e.prezzo, 0);
+        const slot = Math.max((s.postiLiberi || 0) - vinti.length, 0);
+        righe.push(`${s.nome}: ${crediti} crediti, ${slot} slot`);
+      }
+    }
     return righe.join("\n");
   }
 
