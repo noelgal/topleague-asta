@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 04/12/2026, 09:57</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 04/12/2026, 10:31</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -804,7 +804,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const m = /^\s*(\d{1,2})\b/.exec(riga);
     if (m && !parole(riga).length) {
       const voce = busta.voci.find(v => v.numero === parseInt(m[1], 10));
-      return voce ? { voce, esatta: false, soloNumero: true } : null;
+      // formato breve «3 20» (posizione e offerta): vale come scritto giusto
+      return voce ? { voce, esatta: true, soloNumero: true } : null;
     }
     return null;
   }
@@ -813,8 +814,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const esito = { squadra: mittente ? riconosciSquadra(mittente, squadre) : null,
       offerte: {}, fuori: [], dichiarato: null, avvisi: [], testo,
       get totale() { return Object.values(this.offerte).reduce((s, v) => s + v, 0); } };
-    // "Wout56" = "Wout 56": l'offerta attaccata al nome si stacca
-    for (const riga of testo.split(/\r?\n/).map(r => r.replace(/(\p{L})(\d)/gu, "$1 $2"))) {
+    // "Wout56" = "Wout 56": l'offerta attaccata al nome si stacca;
+    // "1 50, 3 20" (formato breve su una riga, senza lettere) = due righe
+    const righe = testo.split(/\r?\n/).flatMap(r => /\p{L}/u.test(r) ? [r] : r.split(/[,;]/));
+    for (const riga of righe.map(r => r.replace(/(\p{L})(\d)/gu, "$1 $2"))) {
       if (!riga.trim() || TITOLO.test(riga) || INOLTRATO.test(riga)) continue;
       const numeri = riga.match(/\d+/g) || [];
       if (/credit|^\W*totale\b/i.test(riga)) {
