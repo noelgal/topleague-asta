@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 04/12/2026, 10:31</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 04/12/2026, 22:39</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -277,12 +277,28 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return totale ? 2 * uguali(0, a.length, 0, b.length) / totale : 1;
   }
 
+  // il rapporto non può superare 2·(più corta)/(somma delle lunghezze): se
+  // già questo è sotto la soglia il calcolo (lento) non serve
+  const possibile = (a, b, soglia) => 2 * Math.min(a.length, b.length) / (a.length + b.length) >= soglia;
+  // confronti già fatti (le stesse parole tornano in ogni riga)
+  const giaFatti = new Map();
+  function rapportoRicordato(a, b) {
+    const chiave = a + "|" + b;
+    let r = giaFatti.get(chiave);
+    if (r === undefined) {
+      if (giaFatti.size > 20000) giaFatti.clear();
+      r = rapporto(a, b);
+      giaFatti.set(chiave, r);
+    }
+    return r;
+  }
+
   function simili(a, b, soglia) {
     soglia = soglia || 0.8;
     if (a === b) return true;
     if (Math.min(a.length, b.length) < 4) return false;
     if (a.startsWith(b) || b.startsWith(a)) return true;
-    return rapporto(a, b) >= soglia;
+    return possibile(a, b, soglia) && rapportoRicordato(a, b) >= soglia;
   }
 
   function somiglianza(testo, nome) {
@@ -301,6 +317,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const PRIMA_RIGA = 5, ULTIMA_RIGA = 36, RIGA_CREDITI = 37;
   const FOGLIO_TELEGRAM = "TELEGRAM";
   const FOGLIO_SPAREGGI = "SPAREGGI";
+  const FOGLIO_REGISTRATE = "BUSTE REGISTRATE";
   const MINIMO_PER_POSTO = 1;
 
   function testoCella(v) {
@@ -347,6 +364,17 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return { cognome, nome, squadra, u25, ita, valore,
       chiave: (cognome + " " + nome).toUpperCase().trim(),
       etichetta: `${cognome} ${nome} (${squadra})` + (ita ? " 🇮🇹" : "") + (u25 ? " U25" : "") };
+  }
+
+  // corridore non trovato nel listone: dalla riga della busta ("VAN DER POEL Mathieu"):
+  // il cognome sono le parole in maiuscolo all'inizio; se non si capisce, tutto il nome
+  function corridoreDaRiga(testo) {
+    const p = String(testo || "").trim().split(/\s+/).filter(Boolean);
+    const maiuscola = w => /\p{Lu}/u.test(w) && w === w.toUpperCase();
+    let n = 0;
+    while (n < p.length && maiuscola(p[n])) n++;
+    const diviso = n > 0 && n < p.length;
+    return corridore(diviso ? p.slice(0, n).join(" ") : p.join(" "), diviso ? p.slice(n).join(" ") : "", "", false, false, 0);
   }
 
   // il listone da un foglio: riga di intestazione con COGNOME
@@ -449,7 +477,17 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           busta: testoCella(sp.getCell(r, 4).value).trim(), corridore: cerca(nome, listone) });
       }
     }
-    return { libro, squadre, listone, erroreListone, spareggi,
+    // buste già registrate in questo Excel (per non aggiungerle due volte)
+    const registrate = [];
+    const rg = libro.getWorksheet(FOGLIO_REGISTRATE);
+    if (rg) {
+      for (let r = 2; r <= rg.rowCount; r++) {
+        const titolo = testoCella(rg.getCell(r, 1).value).trim();
+        const corridori = testoCella(rg.getCell(r, 2).value).trim();
+        if (titolo || corridori) registrate.push({ titolo, corridori, quando: testoCella(rg.getCell(r, 3).value).trim() });
+      }
+    }
+    return { libro, squadre, listone, erroreListone, spareggi, registrate,
       squadra(nome) { return this.squadre.find(s => s.nome === nome); } };
   }
 
@@ -470,6 +508,41 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         voce && voce.spareggio ? voce.spareggio.busta : (busta.titolo || "")]);
     }
     [30, 14, 50, 36].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  }
+
+  // impronta di una busta: i corridori (non gli spareggi), in ordine
+  function improntaBusta(busta) {
+    return busta.voci.filter(v => !v.spareggio).map(v => normalizza(v.nome)).sort().join(" | ");
+  }
+
+  // la busta è già stata registrata in questo Excel? (stesso titolo o stessi corridori)
+  function giaRegistrata(lega, busta) {
+    const titolo = normalizza(busta.titolo || ""), impronta = improntaBusta(busta);
+    return (lega.registrate || []).find(r => (titolo && normalizza(r.titolo) === titolo) ||
+      (impronta && r.corridori === impronta)) || null;
+  }
+
+  function salvaRegistrata(lega, busta, quando) {
+    let ws = lega.libro.getWorksheet(FOGLIO_REGISTRATE);
+    if (!ws) {
+      ws = lega.libro.addWorksheet(FOGLIO_REGISTRATE);
+      ws.addRow(["Busta", "Corridori (per riconoscerla)", "Registrata il"]);
+      [36, 80, 20].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+    }
+    ws.addRow([busta.titolo || "", improntaBusta(busta), quando || ""]);
+  }
+
+  // la squadra che ha già in rosa il corridore (nomi dell'Excel come "Van der Poel" o "Pedersen M.")
+  function inRosa(squadre, c) {
+    if (!c) return null;
+    const breve = normalizza(nomeBreve(c));
+    const iniziale = normalizza(c.nome || "").charAt(0);
+    return squadre.find(s => s.corridori.some(x => {
+      const nome = x.nome.trim();
+      const m = /^(.*?)\s+(\p{L})\.$/u.exec(nome);
+      if (m) return normalizza(m[1]) === breve && (!iniziale || normalizza(m[2]) === iniziale);
+      return normalizza(nome) === breve;
+    })) || null;
   }
 
   // aggiunge alla busta i corridori in spareggio (dopo quelli della busta)
@@ -753,8 +826,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     // errore di battitura ("The Dark Knight" = THE DARK NIGHT): vale se la
     // squadra più vicina è una sola e ben staccata dalle altre
-    const vicine = squadre.filter(s => s.nome).map(s => [Math.max(...chiavi.map(k =>
-      rapporto(senzaSpazi(s.nome), k.replace(/ /g, "")))), s]).sort((a, b) => b[0] - a[0]);
+    // (lunghezze troppo diverse: sotto 0.75 non serve calcolare, conta solo chi supera 0.85)
+    const vicine = squadre.filter(s => s.nome).map(s => [Math.max(...chiavi.map(k => {
+      const a = senzaSpazi(s.nome), b = k.replace(/ /g, "");
+      return possibile(a, b, 0.75) ? rapportoRicordato(a, b) : 0;
+    })), s]).sort((a, b) => b[0] - a[0]);
     if (vicine.length && vicine[0][0] >= 0.85 && (vicine.length === 1 || vicine[1][0] < vicine[0][0] - 0.1)) {
       return { nome: vicine[0][1].nome, esatto: true };
     }
@@ -1005,14 +1081,26 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // dubbi da controllare prima del calcolo: nomi letti a fatica o ambigui,
   // messaggi senza squadra, regole dei crediti. Ogni dubbio ha una chiave
   // stabile (l'admin lo segna come visto; se lo corregge sparisce).
-  function dubbi(busta, offerte, squadre) {
+  // registrata (facoltativo): la riga di giaRegistrata se la busta è già nell'Excel
+  function dubbi(busta, offerte, squadre, registrata) {
     const lista = [];
     const aggiungi = (testo, messaggio) => lista.push({ chiave: testo, testo, messaggio: messaggio || null });
+    if (registrata) {
+      aggiungi(`ATTENZIONE: questa busta è già registrata in questo Excel${registrata.quando ? " (il " + registrata.quando + ")" : ""}. ` +
+        "Se la registri di nuovo, corridori e crediti vengono contati due volte: carica l'Excel di prima di questa busta.");
+    }
     // senza listone un solo avviso, non uno per corridore
     const senzaListone = !(busta.listone && busta.listone.length);
     if (senzaListone) aggiungi("Nell'Excel non c'è il listone: i corridori verranno scritti senza U25/IT e le offerte fuori busta non si leggono");
+    // corridori della busta già nelle rose: un solo avviso (di solito busta già registrata)
+    const giaInRosa = busta.voci.filter(v => !v.spareggio).map(v => [v, inRosa(squadre, v.corridore || corridoreDaRiga(v.nome))])
+      .filter(([, s]) => s).map(([v, s]) => `${etichettaVoce(v)} (${s.nome})`);
+    if (giaInRosa.length) {
+      aggiungi(`Corridori della busta già nelle rose: ${giaInRosa.join(", ")}. ` +
+        "Se la busta è già stata registrata in questo Excel, carica quello di prima: altrimenti verrebbero contati due volte");
+    }
     for (const v of busta.voci) {
-      if (!v.corridore && !senzaListone) aggiungi(`Busta: «${etichettaVoce(v)}» non trovato nel listone (verrà scritto senza U25/IT)`);
+      if (!v.corridore && !senzaListone) aggiungi(`Busta: «${etichettaVoce(v)}» non trovato nel listone (verrà scritto «${nomeBreve(corridoreDaRiga(v.nome))}», senza U25/IT)`);
       if (!v.spareggio) continue;
       if (!v.spareggio.squadre) {
         const chi = offerte.filter(o => o.squadra && v.numero in o.offerte)
@@ -1102,7 +1190,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
 
   return { normalizza, parole, rapporto, simili, somiglianza, calcola, testoCella,
-    leggiListone, leggiLega, aggiungi, salvaTelegram, salvaSpareggi, aggiungiSpareggi, etichettaVoce, ruolo, nomeBreve, corridore,
+    leggiListone, leggiLega, aggiungi, salvaTelegram, salvaSpareggi, giaRegistrata, salvaRegistrata, inRosa, corridoreDaRiga, aggiungiSpareggi, etichettaVoce, ruolo, nomeBreve, corridore,
     preparaBuste, calendarioBuste, messaggioBusta, leggiBusta, cerca, dividiMessaggi,
     riconosciSquadra, trovaSquadra, leggiOfferta, aggiungiFuoriBusta, annullate, assegna, controlli, dubbi, messaggioRisultati, MINIMO_PER_POSTO };
 });
@@ -1278,7 +1366,7 @@ function aggiornaRisultati() {
     if (sq) sq.textContent = o.squadra || "squadra da scegliere";
   });
   // dubbi: il calcolo resta bloccato finché l'admin non li ha visti tutti
-  const dubbi = Asta.dubbi(stato.busta, stato.lette, stato.lega.squadre);
+  const dubbi = Asta.dubbi(stato.busta, stato.lette, stato.lega.squadre, Asta.giaRegistrata(stato.lega, stato.busta));
   for (const k of [...stato.visti]) if (!dubbi.some(d => d.chiave === k)) stato.visti.delete(k);
   const aperti = dubbi.filter(d => !stato.visti.has(d.chiave));
   $("dubbi").innerHTML = !dubbi.length ? `<div class="ok">Nessun dubbio: tutto letto senza incertezze.</div>` :
@@ -1349,15 +1437,21 @@ $("scarica-lega").addEventListener("click", async () => {
     const libro = new ExcelJS.Workbook();
     await libro.xlsx.load(stato.dati);
     const lega = Asta.leggiLega(libro);
+    // stessa busta già registrata in questo Excel: i corridori finirebbero due volte nelle rose
+    const gia = Asta.giaRegistrata(lega, stato.busta);
+    if (gia && !confirm(`Questa busta risulta già registrata in questo Excel${gia.quando ? " (il " + gia.quando + ")" : ""}.\n\n` +
+      "Se continui, corridori e crediti vengono contati due volte. Di solito va caricato l'Excel di prima di questa busta.\n\nScaricare comunque?")) return;
     lega.squadre.forEach((s, i) => { s.telegram = stato.lega.squadre[i].telegram; });
     const perNumero = Object.fromEntries(stato.busta.voci.map(v => [v.numero, v]));
     for (const e of stato.esiti.filter(x => x.vincitore)) {
       const voce = perNumero[e.numero];
-      const c = voce.corridore || Asta.corridore(voce.nome.split(" ")[0], "", "", false, false, 0);
+      const c = voce.corridore || Asta.corridoreDaRiga(voce.nome);
       Asta.aggiungi(lega, lega.squadra(e.vincitore), c, e.prezzo);
     }
     Asta.salvaTelegram(lega);
     Asta.salvaSpareggi(lega, stato.busta, stato.esiti);
+    Asta.salvaRegistrata(lega, stato.busta, new Date().toLocaleString("it-IT", { day: "2-digit", month: "2-digit",
+      year: "numeric", hour: "2-digit", minute: "2-digit" }));
     scarica(await libro.xlsx.writeBuffer(), stato.nomeFile || "lega.xlsx");
   } catch (err) {
     $("errore-excel").innerHTML = `<div class="errore">Non riesco a preparare l'Excel: ${esc(err.message)}</div>`;
