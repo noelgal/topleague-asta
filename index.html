@@ -106,7 +106,9 @@ small, .tenue { color: var(--tenue); }
         <div><label for="testo-busta">Busta pubblicata (incolla il messaggio)</label>
           <textarea id="testo-busta" placeholder="BUSTA 7 (Martedi 23 ORE 17:00)&#10;&#10;1 COGNOME Nome&#10;2 ..."></textarea></div>
         <div><label for="testo-offerte">Offerte (incolla tutti i messaggi, uno dopo l'altro)</label>
-          <textarea id="testo-offerte"></textarea></div>
+          <textarea id="testo-offerte"></textarea>
+          <small>Con il bot: carica il file che ti manda alla scadenza (busta-N-offerte.txt)
+            <input type="file" id="file-offerte" accept=".txt,text/plain"></small></div>
       </div>
       <p><button class="azione" id="leggi">Leggi le offerte</button></p>
       <div id="errore-busta"></div>
@@ -185,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 03/12/2026, 12:24</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 04/12/2026, 09:57</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -1139,6 +1141,13 @@ async function apriExcel(file) {
 
 // --- risultati di una busta --------------------------------------------------
 const stato = { dati: null, nomeFile: "", lega: null, busta: null, lette: [], spareggi: {} };
+
+// file .txt del bot: il suo testo va nel riquadro Offerte
+$("file-offerte").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (file) $("testo-offerte").value = (await file.text()).trim();
+  e.target.value = "";
+});
 
 $("file-lega").addEventListener("change", async e => {
   const file = e.target.files[0];
