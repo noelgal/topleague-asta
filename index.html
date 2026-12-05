@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 04/12/2026, 22:39</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 05/12/2026, 16:49</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -543,6 +543,24 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (m) return normalizza(m[1]) === breve && (!iniziale || normalizza(m[2]) === iniziale);
       return normalizza(nome) === breve;
     })) || null;
+  }
+
+  // righe di spareggio scritte nel testo della busta, senza numero davanti
+  // ("SPAREGGI" e sotto "SOLER Marc 4: =", "Spareggio WEISS Fabian (1) ="): [{ nome, prezzo }]
+  function spareggiDalTesto(testo) {
+    const out = [];
+    for (const riga of String(testo || "").split(/\r?\n/)) {
+      if (!riga.trim() || TITOLO.test(riga) || RIGA_BUSTA.test(riga)) continue;
+      if (/^\W*(nome\s+)?(squadra|team|totale|crediti|credito|slot|disponibili)\b/i.test(riga) || /ℹ️/.test(riga)) continue;
+      const m = /^\s*(.*?)\s*(?:\(?\s*(\d+)\s*\)?)?\s*:?\s*=?\s*$/.exec(riga.replace(PAROLE_SPAREGGIO, " "));
+      const nome = m && m[1].replace(/[:=\-–]+$/, "").trim();
+      if (!nome || /\d/.test(nome) || parole(nome).length < 2) continue;
+      if (/\b(scadenza|ore|entro|offerte|buona|asta)\b/i.test(nome)) continue;
+      // un cognome in maiuscolo ("SOLER Marc") oppure il segno della busta (":" o "=")
+      if (!/(^|\s)[\p{Lu}][\p{Lu}'\-]+(\s|$)/u.test(nome) && !/[:=]/.test(riga)) continue;
+      out.push({ nome, prezzo: m[2] ? parseInt(m[2], 10) : 0 });
+    }
+    return out;
   }
 
   // aggiunge alla busta i corridori in spareggio (dopo quelli della busta)
@@ -948,7 +966,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const restano = [...numeri];
       if (restano.length && riga.trim().startsWith(restano[0]) && parseInt(restano[0], 10) === voce.numero) restano.shift();
       if (!restano.length) continue;
-      if (restano.length > 1) esito.avvisi.push(`Più numeri in «${riga.trim()}»: preso ${restano[restano.length - 1]}`);
+      // "SOLER Marc 4: = 3" (parità 4 scritta nella busta, offerta dopo l'uguale): chiaro, nessun avviso
+      const dopoUguale = riga.includes("=") ? (riga.split("=").pop().match(/\d+/g) || []) : [];
+      if (restano.length > 1 && dopoUguale.length !== 1) esito.avvisi.push(`Più numeri in «${riga.trim()}»: preso ${restano[restano.length - 1]}`);
       const valore = parseInt(restano[restano.length - 1], 10);
       if (valore > 0) {
         if (nota) esito.avvisi.push(nota);
@@ -1190,7 +1210,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
 
   return { normalizza, parole, rapporto, simili, somiglianza, calcola, testoCella,
-    leggiListone, leggiLega, aggiungi, salvaTelegram, salvaSpareggi, giaRegistrata, salvaRegistrata, inRosa, corridoreDaRiga, aggiungiSpareggi, etichettaVoce, ruolo, nomeBreve, corridore,
+    leggiListone, leggiLega, aggiungi, salvaTelegram, salvaSpareggi, spareggiDalTesto, giaRegistrata, salvaRegistrata, inRosa, corridoreDaRiga, aggiungiSpareggi, etichettaVoce, ruolo, nomeBreve, corridore,
     preparaBuste, calendarioBuste, messaggioBusta, leggiBusta, cerca, dividiMessaggi,
     riconosciSquadra, trovaSquadra, leggiOfferta, aggiungiFuoriBusta, annullate, assegna, controlli, dubbi, messaggioRisultati, MINIMO_PER_POSTO };
 });
