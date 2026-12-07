@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 05/12/2026, 16:49</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 07/12/2026, 09:29</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -549,18 +549,32 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // ("SPAREGGI" e sotto "SOLER Marc 4: =", "Spareggio WEISS Fabian (1) ="): [{ nome, prezzo }]
   function spareggiDalTesto(testo) {
     const out = [];
-    for (const riga of String(testo || "").split(/\r?\n/)) {
-      if (!riga.trim() || TITOLO.test(riga) || RIGA_BUSTA.test(riga)) continue;
-      if (/^\W*(nome\s+)?(squadra|team|totale|crediti|credito|slot|disponibili)\b/i.test(riga) || /ℹ️/.test(riga)) continue;
-      const m = /^\s*(.*?)\s*(?:\(?\s*(\d+)\s*\)?)?\s*:?\s*=?\s*$/.exec(riga.replace(PAROLE_SPAREGGIO, " "));
-      const nome = m && m[1].replace(/[:=\-–]+$/, "").trim();
-      if (!nome || /\d/.test(nome) || parole(nome).length < 2) continue;
-      if (/\b(scadenza|ore|entro|offerte|buona|asta)\b/i.test(nome)) continue;
-      // un cognome in maiuscolo ("SOLER Marc") oppure il segno della busta (":" o "=")
-      if (!/(^|\s)[\p{Lu}][\p{Lu}'\-]+(\s|$)/u.test(nome) && !/[:=]/.test(riga)) continue;
-      out.push({ nome, prezzo: m[2] ? parseInt(m[2], 10) : 0 });
+    for (const intera of String(testo || "").split(/\r?\n/)) {
+      if (!intera.trim() || TITOLO.test(intera) || RIGA_BUSTA.test(intera)) continue;
+      if (/^\W*(nome\s+)?(squadra|team|totale|crediti|credito|slot|disponibili)\b/i.test(intera) || /ℹ️/.test(intera)) continue;
+      // "Spareggi: SOLER Marc 4, WEISS Fabian 1" (più spareggi sulla stessa riga)
+      const pezzi = /\d\s*[,;]\s*\p{L}/u.test(intera) ? intera.split(/[,;]/) : [intera];
+      for (const pezzo of pezzi) {
+        // via le squadre a pari scritte accanto: "(NESQUICK - BORBONI)", "tra NESQUICK e BORBONI"
+        const riga = pezzo.replace(/\([^)]*\p{L}[^)]*\)/gu, " ").replace(/\s(tra|fra)\s.*$/i, " ")
+          .replace(/\s[-–]\s*(?=(spareggi|spareggio|ballottaggio)\b)/i, " ").replace(/\b(a|da|parità)\s+(?=\d)/gi, " ");
+        const voce = unoSpareggio(riga);
+        if (voce) out.push(voce);
+      }
     }
     return out;
+  }
+
+  function unoSpareggio(riga) {
+    {
+      const m = /^\s*(.*?)\s*(?:\(?\s*(\d+)\s*\)?)?\s*:?\s*=?\s*$/.exec(riga.replace(PAROLE_SPAREGGIO, " ").replace(/^\s*:\s*/, ""));
+      const nome = m && m[1].replace(/[:=\-–\s]+$/, "").replace(/^[:\-–\s]+/, "").replace(/\s+/g, " ").trim();
+      if (!nome || /\d/.test(nome) || parole(nome).length < 2) return null;
+      if (/\b(scadenza|ore|entro|offerte|buona|asta)\b/i.test(nome)) return null;
+      // un cognome in maiuscolo ("SOLER Marc") oppure il segno della busta (":" o "=")
+      if (!/(^|\s)[\p{Lu}][\p{Lu}'\-]+(\s|$)/u.test(nome) && !/[:=]/.test(riga)) return null;
+      return { nome, prezzo: m[2] ? parseInt(m[2], 10) : 0 };
+    }
   }
 
   // aggiunge alla busta i corridori in spareggio (dopo quelli della busta)
@@ -911,7 +925,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     // "Wout56" = "Wout 56": l'offerta attaccata al nome si stacca;
     // "1 50, 3 20" (formato breve su una riga, senza lettere) = due righe
     const righe = testo.split(/\r?\n/).flatMap(r => /\p{L}/u.test(r) ? [r] : r.split(/[,;]/));
+    // il titolo di un'altra busta: offerte caricate nella busta sbagliata (es. il file della busta 2 nella 3)
+    const numeroDi = t => { const m = /^\W*busta\s*(\d+)/i.exec(t || ""); return m ? +m[1] : null; };
+    const questa = numeroDi(busta.titolo);
     for (const riga of righe.map(r => r.replace(/(\p{L})(\d)/gu, "$1 $2"))) {
+      if (TITOLO.test(riga) && questa && numeroDi(riga) && numeroDi(riga) !== questa &&
+          !esito.avvisi.some(a => a.startsWith("Offerte della BUSTA"))) {
+        esito.avvisi.push(`Offerte della BUSTA ${numeroDi(riga)}, ma quella caricata è la BUSTA ${questa}: controlla di aver incollato le offerte giuste`);
+      }
       if (!riga.trim() || TITOLO.test(riga) || INOLTRATO.test(riga)) continue;
       const numeri = riga.match(/\d+/g) || [];
       if (/credit|^\W*totale\b/i.test(riga)) {
@@ -1023,12 +1044,18 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     spareggi = spareggi || {};
     const nulle = squadre ? annullate(offerte, squadre) : {};
     return busta.voci.map(voce => {
-      const perSquadra = {};
+      // l'ultima offerta di ogni squadra su questo corridore (più messaggi: vale l'ultima)
+      const ultima = {};
       for (const o of offerte) {
         if (!o.squadra || !(voce.numero in o.offerte) || o.squadra in nulle) continue;
-        // nello spareggio contano solo le squadre che erano a pari
-        if (voce.spareggio && !offertaSpareggioValida(voce.spareggio, o.squadra, o.offerte[voce.numero])) continue;
-        perSquadra[o.squadra] = o.offerte[voce.numero];
+        ultima[o.squadra] = o.offerte[voce.numero];
+      }
+      const perSquadra = {};
+      for (const [squadra, valore] of Object.entries(ultima)) {
+        // nello spareggio contano solo le squadre che erano a pari, con almeno la parità
+        // (se l'ultima offerta non è valida non vale nemmeno una precedente)
+        if (voce.spareggio && !offertaSpareggioValida(voce.spareggio, squadra, valore)) continue;
+        perSquadra[squadra] = valore;
       }
       const esito = { numero: voce.numero, nome: voce.nome, vincitore: null, prezzo: 0, pari: [],
         offerte: perSquadra, spareggio: voce.spareggio || null };
