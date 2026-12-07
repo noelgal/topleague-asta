@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 07/12/2026, 09:29</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 07/12/2026, 09:46</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -1020,12 +1020,17 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // squadre che offrono più crediti di quelli che possono spendere (tutti i
   // loro messaggi insieme): la busta è annullata, nessuna loro offerta conta.
   // { nome: testo del motivo }
-  function annullate(offerte, squadre) {
+  // voci (facoltativo, quelle della busta o gli esiti): le offerte di spareggio non valide
+  // (squadra non a pari o sotto la parità) non contano nel totale né nei posti (decisione del 07/12)
+  function annullate(offerte, squadre, voci) {
     const fuori = {};
     const perNome = Object.fromEntries((squadre || []).map(s => [s.nome, s]));
+    const spareggi = Object.fromEntries((voci || []).filter(v => v.spareggio).map(v => [v.numero, v.spareggio]));
     const tutte = {};
     for (const o of offerte) if (o.squadra) Object.assign(tutte[o.squadra] = tutte[o.squadra] || {}, o.offerte);
-    for (const [nome, offerteSquadra] of Object.entries(tutte)) {
+    for (const [nome, unite] of Object.entries(tutte)) {
+      const offerteSquadra = Object.fromEntries(Object.entries(unite).filter(([n, v]) =>
+        !spareggi[n] || offertaSpareggioValida(spareggi[n], nome, v)));
       const s = perNome[nome];
       if (!s) continue;
       const totale = Object.values(offerteSquadra).reduce((t, v) => t + v, 0);
@@ -1042,7 +1047,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // squadre (facoltativo): le buste di chi sfora i crediti sono annullate
   function assegna(busta, offerte, spareggi, squadre) {
     spareggi = spareggi || {};
-    const nulle = squadre ? annullate(offerte, squadre) : {};
+    const nulle = squadre ? annullate(offerte, squadre, busta.voci) : {};
     return busta.voci.map(voce => {
       // l'ultima offerta di ogni squadra su questo corridore (più messaggi: vale l'ultima)
       const ultima = {};
@@ -1090,7 +1095,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     for (const [nome, volte] of Object.entries(viste)) {
       if (volte > 1) avvisi.push(`${nome}: ${volte} messaggi di offerte (vale l'ultimo? controlla)`);
     }
-    for (const [nome, motivo] of Object.entries(annullate(offerte, squadre))) {
+    for (const [nome, motivo] of Object.entries(annullate(offerte, squadre, esiti))) {
       avvisi.push(`${nome}: busta annullata, nessuna sua offerta conta: ${motivo}`);
     }
     for (const s of squadre) {
@@ -1174,7 +1179,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (messaggi.length > 1) aggiungi(`${nome}: offerte in più messaggi (${messaggi.join(", ")}): valgono tutte, l'ultima vince sullo stesso corridore`);
     }
     const perNome = Object.fromEntries(squadre.map(s => [s.nome, s]));
-    const nulle = annullate(offerte, squadre);
+    const nulle = annullate(offerte, squadre, busta.voci);
     for (const [nome, messaggi] of Object.entries(perSquadra)) {
       const s = perNome[nome];
       if (!s) continue;
@@ -1218,7 +1223,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       righe.push("", "Spareggi nella prossima busta (offrono solo le squadre a pari)");
       for (const e of nuovi) righe.push(`${e.nome} ${e.prezzo}: ${e.pari.map(chi).join(", ")}`);
     }
-    const nulle = Object.keys(offerte ? annullate(offerte, squadre) : {});
+    const nulle = Object.keys(offerte ? annullate(offerte, squadre, busta.voci) : {});
     if (nulle.length) righe.push("", "Buste annullate (offerte oltre i crediti disponibili): " + nulle.map(chi).join(", "));
     // riepilogo dopo la busta: crediti e slot che restano a ogni squadra
     const conDati = squadre.filter(s => s.nome && typeof s.crediti === "number");
