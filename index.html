@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 08/12/2026, 21:55</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 08/12/2026, 21:58</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -971,7 +971,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           letta.ambigue.map(v => `${v.numero} ${v.nome}`).join(" o ") + " (non letta)");
         continue;
       }
-      const voce = letta ? letta.voce : null;
+      let voce = letta ? letta.voce : null;
+      // letta con un errore, ma è un altro corridore del listone scritto giusto
+      // («WRIGHT Fred» non è EDVARDSEN-FREDHEIM Stian): è un'offerta fuori busta
+      if (voce && !letta.esatta && !letta.soloNumero) {
+        const altro = cerca(riga.replace(PAROLE_SPAREGGIO, " ").replace(/[\d:=\-–]+/g, " ").trim(), busta.listone || []);
+        const stesso = c => c && voce.corridore && normalizza(c.cognome + " " + c.nome) === normalizza(voce.corridore.cognome + " " + voce.corridore.nome);
+        if (altro && !stesso(altro) && normalizza(voce.nome) !== normalizza(altro.cognome + " " + altro.nome)) voce = null;
+      }
       // segnalata solo se c'è un'offerta (righe a 0 o vuote non contano)
       const nota = voce && !letta.esatta ? (letta.soloNumero
         ? `«${riga.trim()}» letta per posizione: ${voce.numero} ${voce.nome}`
