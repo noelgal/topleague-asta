@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 07/12/2026, 09:46</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 08/12/2026, 21:55</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -435,14 +435,21 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     throw errore || new Error('Nell\'Excel non trovo il listone (un foglio con le colonne COGNOME e VALORE, di solito "QUOTE CICLISTI")');
   }
 
+  // un foglio per nome, senza badare a maiuscole e spazi ("Telegram", "TELEGRAM ")
+  function foglioNominato(libro, nome) {
+    return libro.worksheets.find(w => w && w.name.trim().toUpperCase() === nome) || null;
+  }
+
   function leggiLega(libro) {
     const ws = foglio(libro, "SQUADRE");
+    // tag Telegram per squadra: il nome della squadra si confronta senza maiuscole e spazi
     const telegram = {};
-    const tg = libro.getWorksheet(FOGLIO_TELEGRAM);
+    const tg = foglioNominato(libro, FOGLIO_TELEGRAM);
     if (tg) {
       for (let r = 2; r <= tg.rowCount; r++) {
         const nome = testoCella(tg.getCell(r, 1).value).trim();
-        if (nome) telegram[nome] = testoCella(tg.getCell(r, 2).value).trim();
+        const tag = testoCella(tg.getCell(r, 2).value).trim();
+        if (nome && tag) telegram[normalizza(nome)] = tag;
       }
     }
     const squadre = [];
@@ -460,14 +467,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const m = /^=?\s*(\d+)\s*-\s*SUM\([^)]*\)(.*)$/i.exec(formula.trim());
       squadre.push(nuovaSquadra(nome, testoCella(ws.getCell(3, col).value).trim(), col,
         corridori, m ? parseFloat(m[1]) : 1000,
-        m && m[2].trim() ? (aritmetica(m[2]) || 0) : 0, telegram[nome] || ""));
+        m && m[2].trim() ? (aritmetica(m[2]) || 0) : 0, telegram[normalizza(nome)] || ""));
     }
     let listone = [];
     let erroreListone = null;
     try { listone = leggiListone(libro); } catch (e) { listone = []; erroreListone = e.message; }
     // spareggi lasciati in sospeso dalla busta precedente
     const spareggi = [];
-    const sp = libro.getWorksheet(FOGLIO_SPAREGGI);
+    const sp = foglioNominato(libro, FOGLIO_SPAREGGI);
     if (sp) {
       for (let r = 2; r <= sp.rowCount; r++) {
         const nome = testoCella(sp.getCell(r, 1).value).trim();
@@ -479,7 +486,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     // buste già registrate in questo Excel (per non aggiungerle due volte)
     const registrate = [];
-    const rg = libro.getWorksheet(FOGLIO_REGISTRATE);
+    const rg = foglioNominato(libro, FOGLIO_REGISTRATE);
     if (rg) {
       for (let r = 2; r <= rg.rowCount; r++) {
         const titolo = testoCella(rg.getCell(r, 1).value).trim();
@@ -494,7 +501,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // i corridori a pari offerta non ancora assegnati: nel foglio SPAREGGI
   // dell'Excel, per la busta successiva
   function salvaSpareggi(lega, busta, esiti) {
-    const vecchio = lega.libro.getWorksheet(FOGLIO_SPAREGGI);
+    const vecchio = foglioNominato(lega.libro, FOGLIO_SPAREGGI);
     if (vecchio) lega.libro.removeWorksheet(vecchio.id);
     // spareggio senza offerte valide: il corridore torna sul mercato (03/12), non si salva
     const aperti = esiti.filter(e => e.pari.length && !e.vincitore && !e.nessunaOfferta);
@@ -523,7 +530,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
 
   function salvaRegistrata(lega, busta, quando) {
-    let ws = lega.libro.getWorksheet(FOGLIO_REGISTRATE);
+    let ws = foglioNominato(lega.libro, FOGLIO_REGISTRATE);
     if (!ws) {
       ws = lega.libro.addWorksheet(FOGLIO_REGISTRATE);
       ws.addRow(["Busta", "Corridori (per riconoscerla)", "Registrata il"]);
@@ -651,7 +658,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
 
   function salvaTelegram(lega) {
-    const vecchio = lega.libro.getWorksheet(FOGLIO_TELEGRAM);
+    const vecchio = foglioNominato(lega.libro, FOGLIO_TELEGRAM);
     if (vecchio) lega.libro.removeWorksheet(vecchio.id);
     const ws = lega.libro.addWorksheet(FOGLIO_TELEGRAM);
     ws.addRow(["Squadra", "Nome nei risultati (es. @utente)"]);
