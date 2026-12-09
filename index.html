@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 08/12/2026, 21:58</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 09/12/2026, 14:49</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -248,14 +248,35 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   // --- testo -----------------------------------------------------------------
 
+  // gli stessi nomi (squadre, corridori della busta) si confrontano con ogni riga:
+  // risultati ricordati, così leggere una busta costa poco (il bot ha 10 ms di CPU)
+  const normalizzati = new Map();
   function normalizza(testo) {
+    const chiave = String(testo == null ? "" : testo);
+    let r = normalizzati.get(chiave);
+    if (r === undefined) {
+      if (normalizzati.size > 20000) normalizzati.clear();
+      r = normalizzaCalcolata(chiave);
+      normalizzati.set(chiave, r);
+    }
+    return r;
+  }
+  function normalizzaCalcolata(testo) {
     return String(testo == null ? "" : testo)
       .normalize("NFKD").replace(/[̀-ͯ]/g, "")
       .toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
   }
 
+  const giaDivise = new Map();
   function parole(testo) {
-    return normalizza(testo).split(" ").filter(p => p && !/^\d+$/.test(p));
+    const n = normalizza(testo);
+    let r = giaDivise.get(n);
+    if (r === undefined) {
+      if (giaDivise.size > 20000) giaDivise.clear();
+      r = n.split(" ").filter(p => p && !/^\d+$/.test(p));
+      giaDivise.set(n, r);
+    }
+    return r.slice();
   }
 
   // rapporto di somiglianza come difflib.SequenceMatcher.ratio
@@ -977,7 +998,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (voce && !letta.esatta && !letta.soloNumero) {
         const altro = cerca(riga.replace(PAROLE_SPAREGGIO, " ").replace(/[\d:=\-–]+/g, " ").trim(), busta.listone || []);
         const stesso = c => c && voce.corridore && normalizza(c.cognome + " " + c.nome) === normalizza(voce.corridore.cognome + " " + voce.corridore.nome);
-        if (altro && !stesso(altro) && normalizza(voce.nome) !== normalizza(altro.cognome + " " + altro.nome)) voce = null;
+        // solo se il cognome dell'altro è scritto per intero («Marco 5» non diventa FRIGO Marco)
+        const scritte = parole(riga);
+        const conCognome = altro && parole(altro.cognome).length && parole(altro.cognome).every(p => scritte.includes(p));
+        if (altro && conCognome && !stesso(altro) && normalizza(voce.nome) !== normalizza(altro.cognome + " " + altro.nome)) voce = null;
       }
       // segnalata solo se c'è un'offerta (righe a 0 o vuote non contano)
       const nota = voce && !letta.esatta ? (letta.soloNumero
