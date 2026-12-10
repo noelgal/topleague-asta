@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 09/12/2026, 14:49</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 10/12/2026, 11:02</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -521,14 +521,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   // i corridori a pari offerta non ancora assegnati: nel foglio SPAREGGI
   // dell'Excel, per la busta successiva
-  function salvaSpareggi(lega, busta, esiti) {
+  // rinviati (facoltativo): spareggi non fatti in questa busta, restano per la prossima
+  function salvaSpareggi(lega, busta, esiti, rinviati) {
     const vecchio = foglioNominato(lega.libro, FOGLIO_SPAREGGI);
     if (vecchio) lega.libro.removeWorksheet(vecchio.id);
     // spareggio senza offerte valide: il corridore torna sul mercato (03/12), non si salva
     const aperti = esiti.filter(e => e.pari.length && !e.vincitore && !e.nessunaOfferta);
-    if (!aperti.length) return;
+    if (!aperti.length && !(rinviati || []).length) return;
     const ws = lega.libro.addWorksheet(FOGLIO_SPAREGGI);
     ws.addRow(["Corridore", "Offerta pari", "Squadre a pari", "Dalla busta"]);
+    for (const s of rinviati || []) ws.addRow([s.nome, s.prezzo, s.squadre.join(" | "), s.busta]);
     const perNumero = Object.fromEntries(busta.voci.map(v => [v.numero, v]));
     for (const e of aperti) {
       const voce = perNumero[e.numero];
@@ -616,10 +618,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // offerte su corridori fuori dalla busta (spareggi di buste precedenti non
   // salvati nell'Excel): diventano voci di spareggio aperte a chi ha offerto,
   // da controllare a mano
-  function aggiungiFuoriBusta(busta, lette) {
+  // rinviati (facoltativo): spareggi del foglio SPAREGGI rimandati alla busta dopo
+  // (risultati arrivati dopo la scadenza di questa): le offerte su di loro non contano qui
+  function aggiungiFuoriBusta(busta, lette, rinviati) {
     const voci = [...busta.voci];
+    const chiave = c => normalizza(c.cognome + " " + c.nome);
+    const rimandato = c => (rinviati || []).find(s => (s.corridore && chiave(s.corridore) === chiave(c)) || normalizza(s.nome) === chiave(c));
     for (const o of lette) {
       for (const f of o.fuori || []) {
+        const r = rimandato(f.corridore);
+        if (r) {
+          o.avvisi.push(`Offerta su ${r.nome} (${f.valore}): il suo spareggio è rimandato alla prossima busta, qui non conta`);
+          continue;
+        }
         let voce = voci.find(v => v.corridore === f.corridore);
         if (!voce) {
           voce = { numero: 200 + voci.filter(v => v.numero > 200).length + 1,
@@ -1234,7 +1245,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
 
   // offerte (facoltativo): per scrivere le buste annullate
-  function messaggioRisultati(busta, esiti, squadre, offerte) {
+  // rinviati (facoltativo): spareggi rimandati, restano per la prossima busta
+  function messaggioRisultati(busta, esiti, squadre, offerte, rinviati) {
     const etichette = Object.fromEntries(squadre.map(s => [s.nome, s.etichetta]));
     const titolo = busta.titolo ? busta.titolo.replace(TITOLO, "BUSTA").trim() : "BUSTA";
     const chi = s => etichette[s] || s;
@@ -1257,8 +1269,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     // parità di questa busta: spareggio nella prossima
     const nuovi = esiti.filter(e => !e.spareggio && e.pari.length && !e.vincitore);
-    if (nuovi.length) {
+    if (nuovi.length || (rinviati || []).length) {
       righe.push("", "Spareggi nella prossima busta (offrono solo le squadre a pari)");
+      for (const s of rinviati || []) righe.push(`${s.nome} ${s.prezzo}: ${s.squadre.map(chi).join(", ")}`);
       for (const e of nuovi) righe.push(`${e.nome} ${e.prezzo}: ${e.pari.map(chi).join(", ")}`);
     }
     const nulle = Object.keys(offerte ? annullate(offerte, squadre, busta.voci) : {});
@@ -1321,7 +1334,9 @@ async function apriExcel(file) {
 }
 
 // --- risultati di una busta --------------------------------------------------
-const stato = { dati: null, nomeFile: "", lega: null, busta: null, lette: [], spareggi: {} };
+const stato = { dati: null, nomeFile: "", lega: null, busta: null, lette: [], spareggi: {}, rinviati: new Set() };
+// spareggi del foglio SPAREGGI rimandati alla busta dopo (indici in stato.lega.spareggi)
+const rinviati = () => stato.lega.spareggi.filter((_, i) => stato.rinviati.has(i));
 
 // file .txt del bot: il suo testo va nel riquadro Offerte
 $("file-offerte").addEventListener("change", async e => {
@@ -1335,7 +1350,7 @@ $("file-lega").addEventListener("change", async e => {
   if (!file) return;
   try {
     const { dati, libro } = await apriExcel(file);
-    stato.dati = dati; stato.nomeFile = file.name; stato.lega = Asta.leggiLega(libro);
+    stato.dati = dati; stato.nomeFile = file.name; stato.lega = Asta.leggiLega(libro); stato.rinviati = new Set();
     mostraSquadre();
     $("passo-busta").classList.remove("nascosto");
     if (stato.busta) leggi();
@@ -1358,8 +1373,16 @@ function mostraSquadre() {
       <td class="num">${s.crediti}</td><td class="num">${s.postiLiberi}</td>
       <td><input data-telegram="${i}" value="${esc(s.telegram)}" placeholder="${esc(s.allenatore || s.nome)}"></td></tr>`).join("") +
     `</table></div><small>Nome nei risultati: vuoto = l'allenatore. Si salva nell'Excel.</small>` +
-    (l.spareggi.length ? `<div class="avviso"><strong>Spareggi dalla busta precedente</strong> (entrano in questa busta, offrono solo le squadre a pari e offrono almeno la parità):<br>` +
-      l.spareggi.map(x => `${esc(x.nome)} ${x.prezzo}: ${esc(x.squadre.join(", "))}`).join("<br>") + `</div>` : "");
+    (l.spareggi.length ? `<div class="avviso"><strong>Spareggi dalla busta precedente</strong> (offrono solo le squadre a pari e offrono almeno la parità).
+      Di solito entrano in questa busta. Se i risultati della busta di prima sono arrivati dopo la scadenza di questa
+      (le squadre a pari non potevano saperlo), scegli «rimandato»: resta per la busta dopo.` +
+      l.spareggi.map((x, i) => `<div class="riga"><span>${esc(x.nome)} ${x.prezzo}: ${esc(x.squadre.join(", "))}</span>
+        <select data-rinvia="${i}" style="max-width:260px"><option value="">in questa busta</option>
+        <option value="1" ${stato.rinviati.has(i) ? "selected" : ""}>rimandato alla prossima busta</option></select></div>`).join("") + `</div>` : "");
+  document.querySelectorAll("[data-rinvia]").forEach(sel => sel.addEventListener("input", () => {
+    if (sel.value) stato.rinviati.add(+sel.dataset.rinvia); else stato.rinviati.delete(+sel.dataset.rinvia);
+    if (stato.busta) leggi();
+  }));
   document.querySelectorAll("[data-telegram]").forEach(inp => inp.addEventListener("input", () => {
     stato.lega.squadre[+inp.dataset.telegram].telegram = inp.value.trim();
     aggiornaRisultati();
@@ -1371,14 +1394,15 @@ $("leggi").addEventListener("click", leggi);
 function leggi() {
   $("errore-busta").innerHTML = "";
   try {
-    stato.busta = Asta.aggiungiSpareggi(Asta.leggiBusta($("testo-busta").value, stato.lega.listone), stato.lega.spareggi);
+    stato.busta = Asta.aggiungiSpareggi(Asta.leggiBusta($("testo-busta").value, stato.lega.listone),
+      stato.lega.spareggi.filter((_, i) => !stato.rinviati.has(i)));
   } catch (err) {
     $("errore-busta").innerHTML = `<div class="errore">${esc(err.message)}</div>`;
     return;
   }
   stato.lette = Asta.dividiMessaggi($("testo-offerte").value)
     .map(([m, t]) => Asta.leggiOfferta(t, stato.busta, stato.lega.squadre, m));
-  stato.busta = Asta.aggiungiFuoriBusta(stato.busta, stato.lette);
+  stato.busta = Asta.aggiungiFuoriBusta(stato.busta, stato.lette, rinviati());
   stato.spareggi = {};
   stato.visti = new Set();
   const mancanti = stato.lega.listone.length ? stato.busta.voci.filter(v => !v.corridore).map(v => v.nome) : [];
@@ -1511,9 +1535,9 @@ function aggiornaRisultati() {
     .filter(a => !/messaggi di offerte/.test(a));
   $("avvisi").innerHTML = avvisi.length ? avvisi.map(a => `<div class="avviso">${esc(a)}</div>`).join("")
     : `<div class="ok">Nessun problema con crediti e posti.</div>`;
-  $("messaggio-risultati").textContent = Asta.messaggioRisultati(stato.busta, esiti, stato.lega.squadre, stato.lette);
+  $("messaggio-risultati").textContent = Asta.messaggioRisultati(stato.busta, esiti, stato.lega.squadre, stato.lette, rinviati());
   const vinti = esiti.filter(e => e.vincitore).length;
-  const contesi = esiti.filter(e => e.pari.length && !e.vincitore && !e.nessunaOfferta).length;
+  const contesi = esiti.filter(e => e.pari.length && !e.vincitore && !e.nessunaOfferta).length + rinviati().length;
   $("nota-excel").textContent = `${vinti} corridori da aggiungere alle rose.` +
     (contesi ? ` ${contesi} spareggi salvati nell'Excel (foglio SPAREGGI) per la prossima busta.` : "");
   stato.esiti = esiti;
@@ -1539,7 +1563,7 @@ $("scarica-lega").addEventListener("click", async () => {
       Asta.aggiungi(lega, lega.squadra(e.vincitore), c, e.prezzo);
     }
     Asta.salvaTelegram(lega);
-    Asta.salvaSpareggi(lega, stato.busta, stato.esiti);
+    Asta.salvaSpareggi(lega, stato.busta, stato.esiti, rinviati());
     Asta.salvaRegistrata(lega, stato.busta, new Date().toLocaleString("it-IT", { day: "2-digit", month: "2-digit",
       year: "numeric", hour: "2-digit", minute: "2-digit" }));
     scarica(await libro.xlsx.writeBuffer(), stato.nomeFile || "lega.xlsx");
