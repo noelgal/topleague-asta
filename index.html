@@ -187,7 +187,7 @@ small, .tenue { color: var(--tenue); }
       <p>Le buste sono uguali per tutte le leghe: le prepara un solo admin. I corridori in gioco sono i più cari del listone, divisi in fasce di valore: ogni busta prende un corridore per fascia (un solo big a busta) e ha almeno un italiano e un U25. Con la stessa "variante" escono le stesse buste.</p>
     </div>
   </section>
-  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 15/12/2026, 14:29</p>
+  <p class="tenue" style="text-align:center;font-size:.85rem">Versione del 18/12/2026, 17:34</p>
 </main>
 
 <script>/*! ExcelJS 19-10-2023 */
@@ -1094,11 +1094,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     return fuori;
   }
 
-  // squadre (facoltativo): le buste di chi sfora i crediti sono annullate
+  // squadre (facoltativo): le buste di chi sfora i crediti sono annullate, e nessuna
+  // squadra vince più corridori dei suoi posti liberi (decisione del 18/12): se ne vince
+  // troppi tiene i più cari (a parità di prezzo l'ordine della busta) e gli altri vanno
+  // al secondo offerente (al terzo se anche il secondo è senza posti, e così via).
+  // Succede con più buste aperte insieme: offerte mandate prima di vincere nella busta prima.
   function assegna(busta, offerte, spareggi, squadre) {
     spareggi = spareggi || {};
     const nulle = squadre ? annullate(offerte, squadre, busta.voci) : {};
-    return busta.voci.map(voce => {
+    const voci = busta.voci.map(voce => {
       // l'ultima offerta di ogni squadra su questo corridore (più messaggi: vale l'ultima)
       const ultima = {};
       for (const o of offerte) {
@@ -1112,33 +1116,69 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (voce.spareggio && !offertaSpareggioValida(voce.spareggio, squadra, valore)) continue;
         perSquadra[squadra] = valore;
       }
-      const esito = { numero: voce.numero, nome: voce.nome, vincitore: null, prezzo: 0, pari: [],
-        offerte: perSquadra, spareggio: voce.spareggio || null };
-      const valori = Object.values(perSquadra);
-      if (voce.spareggio && !valori.length) {
-        // nessuna offerta valida: il corridore torna sul mercato (non va nel foglio SPAREGGI)
-        // (resta possibile l'accordo tra le squadre, scelto dall'admin)
-        // (fuori busta le squadre a pari non si sanno: nessuna)
-        esito.pari = [...(voce.spareggio.squadre || [])];
-        esito.prezzo = voce.spareggio.prezzo;
-        esito.nessunaOfferta = true;
-        if (esito.pari.includes(spareggi[voce.numero])) { esito.vincitore = spareggi[voce.numero]; esito.accordo = true; }
-      } else if (valori.length) {
-        const massimo = Math.max(...valori);
-        const primi = Object.keys(perSquadra).filter(s => perSquadra[s] === massimo).sort();
-        esito.prezzo = massimo;
-        if (primi.length === 1) esito.vincitore = primi[0];
-        else {
-          esito.pari = primi;
-          if (primi.includes(spareggi[voce.numero])) { esito.vincitore = spareggi[voce.numero]; esito.accordo = true; }
+      return { voce, perSquadra };
+    });
+    // posti liberi noti (dal file della lega o dai crediti salvati nel bot)
+    const posti = {};
+    for (const s of squadre || []) if (s.nome && typeof s.postiLiberi === "number") posti[s.nome] = s.postiLiberi;
+    const senzaPosti = voci.map(() => new Set());
+    // ogni giro toglie almeno una squadra da un corridore: finisce
+    for (;;) {
+      const esiti = voci.map((v, i) => risolvi(v.voce, v.perSquadra, senzaPosti[i], spareggi));
+      let cambiato = false;
+      for (const [nome, liberi] of Object.entries(posti)) {
+        const vinti = esiti.map((e, i) => ({ e, i })).filter(x => x.e.vincitore === nome)
+          .sort((a, b) => b.e.prezzo - a.e.prezzo || a.i - b.i);
+        // tiene i primi «liberi»; dagli altri esce
+        for (const x of vinti.slice(Math.max(liberi, 0))) { senzaPosti[x.i].add(nome); cambiato = true; }
+        // a pari su un corridore senza più posti: non può prenderlo, esce dalla parità
+        const resto = liberi - Math.min(vinti.length, Math.max(liberi, 0));
+        if (resto <= 0) {
+          esiti.forEach((e, i) => {
+            if (!e.vincitore && e.pari.includes(nome) && nome in voci[i].perSquadra) { senzaPosti[i].add(nome); cambiato = true; }
+          });
         }
       }
-      return esito;
-    });
+      if (!cambiato) return esiti;
+    }
+  }
+
+  // esito di un corridore; esclusi: squadre senza posti liberi per lui
+  function risolvi(voce, tutte, esclusi, spareggi) {
+    const perSquadra = Object.fromEntries(Object.entries(tutte).filter(([s]) => !esclusi.has(s)));
+    const esito = { numero: voce.numero, nome: voce.nome, vincitore: null, prezzo: 0, pari: [],
+      offerte: tutte, spareggio: voce.spareggio || null };
+    if (esclusi.size) esito.senzaPosti = [...esclusi].sort();
+    const valori = Object.values(perSquadra);
+    if (voce.spareggio && !valori.length) {
+      // nessuna offerta valida: il corridore torna sul mercato (non va nel foglio SPAREGGI)
+      // (resta possibile l'accordo tra le squadre, scelto dall'admin)
+      // (fuori busta le squadre a pari non si sanno: nessuna)
+      esito.pari = (voce.spareggio.squadre || []).filter(s => !esclusi.has(s));
+      esito.prezzo = voce.spareggio.prezzo;
+      esito.nessunaOfferta = true;
+      if (esito.pari.includes(spareggi[voce.numero])) { esito.vincitore = spareggi[voce.numero]; esito.accordo = true; }
+    } else if (valori.length) {
+      const massimo = Math.max(...valori);
+      const primi = Object.keys(perSquadra).filter(s => perSquadra[s] === massimo).sort();
+      esito.prezzo = massimo;
+      if (primi.length === 1) esito.vincitore = primi[0];
+      else {
+        esito.pari = primi;
+        if (primi.includes(spareggi[voce.numero])) { esito.vincitore = spareggi[voce.numero]; esito.accordo = true; }
+      }
+    }
+    return esito;
   }
 
   function controlli(offerte, esiti, squadre) {
     const avvisi = [];
+    for (const e of esiti) {
+      if (!e.senzaPosti) continue;
+      avvisi.push(`${e.nome}: ${e.senzaPosti.join(", ")} senza posti liberi (ha vinto corridori più cari), ` +
+        (e.vincitore ? `va a ${e.vincitore} a ${e.prezzo}` : e.pari.length && !e.nessunaOfferta ? `parità a ${e.prezzo} tra ${e.pari.join(", ")}`
+          : "nessun'altra offerta: torna sul mercato"));
+    }
     const perNome = Object.fromEntries(squadre.map(s => [s.nome, s]));
     const viste = {};
     for (const o of offerte) if (o.squadra) viste[o.squadra] = (viste[o.squadra] || 0) + 1;
@@ -1239,7 +1279,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           `se è un errore di lettura correggi le offerte sopra`, messaggi[0]);
       }
       if (Object.keys(tutte).length > s.postiLiberi) {
-        aggiungi(`${nome}: offerte per ${Object.keys(tutte).length} corridori, ha ${s.postiLiberi} posti liberi`);
+        aggiungi(`${nome}: offerte per ${Object.keys(tutte).length} corridori, ha ${s.postiLiberi} posti liberi ` +
+          `(se ne vince di più tiene i più cari, gli altri vanno al secondo offerente)`);
       }
     }
     return lista;
@@ -1277,6 +1318,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     const nulle = Object.keys(offerte ? annullate(offerte, squadre, busta.voci) : {});
     if (nulle.length) righe.push("", "Buste annullate (offerte oltre i crediti disponibili): " + nulle.map(chi).join(", "));
+    // chi ha vinto più corridori dei posti liberi: il corridore passa al secondo offerente
+    const passati = esiti.filter(e => e.senzaPosti);
+    if (passati.length) {
+      righe.push("", "Senza posti liberi (il corridore passa all'offerta successiva)");
+      for (const e of passati) righe.push(`${e.nome}: ${e.senzaPosti.map(chi).join(", ")} senza posti → ` +
+        (e.vincitore ? `${chi(e.vincitore)} ${e.prezzo}` : e.pari.length && !e.nessunaOfferta ? "spareggio" : "torna sul mercato"));
+    }
     // riepilogo dopo la busta: crediti e slot che restano a ogni squadra
     const conDati = squadre.filter(s => s.nome && typeof s.crediti === "number");
     if (conDati.length) {
